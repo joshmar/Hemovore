@@ -1,51 +1,56 @@
-// Hemovore strains: unlockable viruses. Each has its own look, a signature perk and a power tier
-// (applied by the Blood game). A strain's tier is its place in the ladder plus the levels bought
-// for it with plasma, earned from every run; tier raises damage, mutation caps and grade odds.
-// The immune system adapts over time, so each tier has a ceiling: the goal that unlocks the next
-// strain sits just past what the tier below can reach. A strain can be levelled up to the newest
-// unlocked strain's tier, so every unlock raises the level cap of all the older strains.
+// Hemovore strains: unlockable viruses. Each has its own look, a signature perk and a level
+// (applied by the Blood game as its power tier): levels raise base damage, health, fire rate and
+// speed, and every ten levels the mutation caps. Levels are bought with plasma, earned by clearing
+// map levels. A new strain starts at a higher level, and each unlock raises every strain's level cap.
+// Most strains unlock by reaching a map level; two have special achievements.
 'use strict';
 
-/** Plasma a run earns. */
-function plasmaFor(run) {
-  return Math.floor(run.score / 400 + run.time / 30 + run.bossKills * 15);
-}
+/** Level a strain starts at before any plasma is spent (0-based tier). */
+function baseTier(index) { return index * 5; }
+/** Most levels any strain can have: ten per unlocked strain. */
+function levelCap() { return 10 * Save.data.unlocked.length; }
 /** Plasma for a strain's next level. */
-function levelCost(level) { return 80 + 60 * level; }
-// `p` is this run's progress: time, level, score, bosses. Goals are survival times, each placed
-// just past what the strain before it can reach (measured with tools/balance_bot.mjs).
+function levelCost(level) { return Math.round(40 + 25 * level + 2 * level * level); }
+/** Map levels a run can start from: 1, 10, 25, 50, then every 50, up to the best reached. */
+function checkpoints(best) {
+  const list = [1, 10, 25, 50];
+  for (let m = 100; m <= best; m += 50) list.push(m);
+  return list.filter((m) => m <= best);
+}
+
 const SKINS = [
   { id: 'classic', name: 'Hemovore', how: 'Your original strain.',
     perk: 'Balanced. No signature perk.',
     glow: '125,255,79', spore: '#c8ff8a', test: () => true },
-  { id: 'phage', name: 'Crimson Phage', how: 'Survive 4 minutes in one run.',
+  { id: 'phage', name: 'Crimson Phage', how: 'Reach map level 10.',
     perk: 'Starts with Spore Volley.',
-    glow: '255,70,90', spore: '#ff8a9a', test: (p) => p.time >= 240 },
-  { id: 'prion', name: 'Prion Coil', how: 'Survive 8 minutes in one run.',
+    glow: '255,70,90', spore: '#ff8a9a', test: (p) => p.map >= 10 },
+  { id: 'prion', name: 'Prion Coil', how: 'Reach map level 25.',
     perk: 'Starts with 2 Orbitals and can grow 2 more than any other strain.',
-    glow: '190,110,255', spore: '#d9b0ff', test: (p) => p.time >= 480 },
-  { id: 'plague', name: 'Plague Bloom', how: 'Survive 11 minutes in one run.',
+    glow: '190,110,255', spore: '#d9b0ff', test: (p) => p.map >= 25 },
+  { id: 'plague', name: 'Plague Bloom', how: 'Reach map level 50.',
     perk: 'Starts with Toxic Aura rank 2. Red cells heal twice as much.',
-    glow: '255,214,74', spore: '#ffe680', test: (p) => p.time >= 660 },
-  { id: 'filo', name: 'Filament', how: 'Survive 13 minutes in one run.',
+    glow: '255,214,74', spore: '#ffe680', test: (p) => p.map >= 50 },
+  { id: 'filo', name: 'Filament', how: 'Reach map level 75.',
     perk: 'Starts with Cytokine Dash and Flagella 2.',
-    glow: '90,210,255', spore: '#a8ecff', test: (p) => p.time >= 780 },
-  { id: 'void', name: 'Void Strain', how: 'Survive 15 minutes in one run.',
+    glow: '90,210,255', spore: '#a8ecff', test: (p) => p.map >= 75 },
+  { id: 'void', name: 'Void Strain', how: 'Special: clear boss level 30 or higher without taking a hit.',
     perk: 'Starts with Hemorrhage Burst 2 and Piercing.',
-    glow: '60,240,255', spore: '#7ff6ff', test: (p) => p.time >= 900 },
-  { id: 'gold', name: 'Gilded Capsid', how: 'Survive 18 minutes in one run.',
+    glow: '60,240,255', spore: '#7ff6ff', test: (p) => p.flawless >= 30 },
+  { id: 'gold', name: 'Gilded Capsid', how: 'Special: earn 1,500 plasma in one run.',
     perk: 'Starts with Hardened Capsid 2. +25% score.',
-    glow: '255,200,60', spore: '#ffe9a0', test: (p) => p.time >= 1080 },
-  { id: 'prism', name: 'Prismatic Mutant', how: 'Survive 22 minutes in one run.',
+    glow: '255,200,60', spore: '#ffe9a0', test: (p) => p.plasma >= 1500 },
+  { id: 'prism', name: 'Prismatic Mutant', how: 'Reach map level 150.',
     perk: 'Starts with Virulence, Rapid Replication, Volley and Clone Swarm.',
-    glow: '255,255,255', spore: '#ffffff', test: (p) => p.time >= 1320 },
+    glow: '255,255,255', spore: '#ffffff', test: (p) => p.map >= 150 },
 ];
 /** What a power tier gives, for the strain cards (mirrors `recalc` and `roll_grade` in Blood). */
 function tierText(tier) {
   if (!tier) return 'Base stats';
-  const parts = [`Damage +${tier * 50}%`, `health +${tier * 12}%`, `fire rate +${tier * 6}%`, `speed +${tier * 3}%`];
-  if (tier >= 2) parts.push(`mutation caps +${Math.floor(tier / 2)}`);
-  parts.push(tier >= 5 ? 'Legendary grades' : 'better grades');
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  const parts = [`Damage +${pct(1.08 ** tier - 1)}`, `health +${pct(1.05 ** tier - 1)}`, `fire rate +${pct(0.02 * tier)}`,
+    `speed +${pct(0.004 * Math.min(tier, 100))}`];
+  if (tier >= 10) parts.push(`mutation caps +${Math.floor(tier / 10)}`);
   return parts.join(' · ');
 }
 

@@ -23,41 +23,40 @@ Esc/P opens the pause menu; M/N mute music and sound effects.
 Each offer has a grade: Common (+1 rank), Rare (+2), Epic (+3) or Legendary (+4). Once every
 mutation is maxed you're offered Transfusions (heal and points). Feeding upgrades are the rarest.
 
-**The immune system** sends clusters of cells, an encirclement ring every 40 seconds (a mixed ring,
-a macrophage/T-cell phalanx, or a double ring with B-cells outside), a boss every 2½ minutes
-(Natural Killer, then alternating with the eosinophil, which sprays granule spirals and charges),
-and a pack of bosses every 10 levels.
+**Map levels** drive the difficulty. Destroy a quota of immune cells to clear a map level; every
+fifth map level is a boss level (Natural Killers and eosinophils, more of them deeper in), cleared
+by killing every boss. Each map level makes immune cells about 16% tougher, 9% harder-hitting and
+faster, so every build eventually falls behind. Staying on one map level doesn't help: every 30
+seconds there counts as one more level for new arrivals. Encirclement rings (mixed, phalanx, or a
+double ring) still close in every 40 seconds.
 
-The main menu has **Strains**, **High scores**, **Stats** (this run's build and kills from the pause
-menu, plus lifetime totals) and **Settings** (music and sound volume, default aim, reset progress).
+Character levels follow a set pace: steady for two minutes, a feeding frenzy from two to four
+minutes, then slow for good, so maxing every mutation takes a long, strong run.
+
+The main menu has **Play** (with a starting checkpoint: map level 1, 10, 25, 50, then every 50, once
+reached; you start fresh at character level 1), **Strains**, **High scores**, **Stats** (from the pause
+menu: your damage, fire rate, speed, health and ability numbers, the build and kills; plus lifetime totals) and **Settings** (music and sound volume, default aim, reset progress).
 Progress is saved in the browser's localStorage, so it is kept per browser.
 
-**Strains** are unlockable viruses with their own look and a signature perk. Every run earns
-**plasma** (score, time survived, bosses), which levels a strain up: more base damage, health, fire
-rate and speed, plus higher mutation caps and better grade odds every other level. A strain's level
-cap is the level of the newest strain you've unlocked, so each unlock raises every strain's cap and
-older strains stay useful. New strains start at their place in the ladder (Crimson Phage at level 2,
-and so on).
+**Strains** are unlockable viruses with their own look and a signature perk. Clearing map levels
+earns **plasma**, which levels strains up: +8% damage, +5% health, +2% fire rate and a little speed
+per level (compounding), and every ten levels +1 to every mutation cap. Strains can reach level 10
+per strain you've unlocked, and new strains start higher (Crimson Phage at 6, Prion Coil at 11, ...).
 
-Underneath, the immune system **adapts**: cells arriving later carry armor that takes a flat amount
-off every hit, and they move faster. The armor grows exponentially, so every build eventually stops
-hurting them and gets caught. That puts a ceiling on how long each strain level can survive, and each
-unlock goal (a survival time) sits just past the ceiling of the strain level below it. The HUD
-shows the current immune armor.
-
-| Strain | Goal (one run) | Perk |
+| Strain | Unlocked by | Perk |
 |---|---|---|
 | Hemovore | Default | None |
-| Crimson Phage | Survive 4 minutes | Starts with Spore Volley |
-| Prion Coil | Survive 8 minutes | Starts with 2 Orbitals, Orbital cap +2 |
-| Plague Bloom | Survive 11 minutes | Toxic Aura rank 2, red cells heal double |
-| Filament | Survive 13 minutes | Cytokine Dash and Flagella 2 |
-| Void Strain | Survive 15 minutes | Hemorrhage Burst 2 and Piercing |
-| Gilded Capsid | Survive 18 minutes | Hardened Capsid 2, +25% score |
-| Prismatic Mutant | Survive 22 minutes | Virulence, Rapid Replication, Volley and Clone Swarm |
+| Crimson Phage | Reach map level 10 | Starts with Spore Volley |
+| Prion Coil | Reach map level 25 | Starts with 2 Orbitals, Orbital cap +2 |
+| Plague Bloom | Reach map level 50 | Toxic Aura rank 2, red cells heal double |
+| Filament | Reach map level 75 | Cytokine Dash and Flagella 2 |
+| Void Strain | Special: clear boss level 30+ without a hit | Hemorrhage Burst 2 and Piercing |
+| Gilded Capsid | Special: earn 1,500 plasma in one run | Hardened Capsid 2, +25% score |
+| Prismatic Mutant | Reach map level 150 | Virulence, Rapid Replication, Volley and Clone Swarm |
 
 `tools/balance_bot.mjs` measures this: `GOD=1` starts a run with every mutation at its cap (a strain
-level's ceiling), `STRAIN`/`TIER` pick the strain and its level, `SEEDS`/`MAXS` bound the runs.
+level's ceiling), `STRAIN`/`TIER` pick the strain and its level, `START` the map level, `SEEDS`/`MAXS`
+bound the runs. It reports the character level at 2, 4 and 10 minutes and when each map level fell.
 
 ## Build
 

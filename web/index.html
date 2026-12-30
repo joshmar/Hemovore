@@ -109,6 +109,10 @@
   .build { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
   .build span { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--edge); color: var(--dim); }
   .build b { color: var(--ink); margin-left: 4px; }
+  .startrow { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--dim); margin: -2px 0 6px; }
+  .startrow .seg { grid-column: auto; flex: 1; flex-wrap: wrap; }
+  .startrow .btn { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+  .startrow .btn.on { border-color: rgba(125,255,79,.7); color: var(--toxic); }
   .lifetime { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 8px 0 22px; }
   .lifetime div, .final div { font-size: 12px; color: var(--dim); }
   .lifetime b, .final b { display: block; font-size: 22px; color: var(--ink); }
@@ -172,8 +176,8 @@
       <span>Time <b id="time">0:00</b></span>
       <span>Score <b id="score">0</b></span>
       <span>Kills <b id="kills">0</b></span>
-      <span>Immune alert <b id="threat">1.0</b></span>
-      <span title="Damage immune cells shrug off from every hit">Immune armor <b id="armor">0</b></span>
+      <span>Map level <b id="mapLv">1</b></span>
+      <span><b id="quota">0 / 24 kills</b></span>
     </div>
   </div>
   <div id="boss"><small>BOSS</small><div class="bar"><i></i></div></div>
@@ -195,6 +199,7 @@
       <h1>HEMOVORE</h1>
       <p class="sub">You are a virus in the bloodstream. Eat blood, mutate, and outlast the immune system.</p>
       <button class="btn go" id="playBtn">Play</button>
+      <div class="startrow" id="startRow"><span>Start at map level</span><div class="seg" id="startPick"></div></div>
       <button class="btn" data-go="strains">Strains</button>
       <button class="btn" data-go="scores">High scores</button>
       <button class="btn" data-go="stats">Stats</button>
@@ -213,7 +218,7 @@
 <div class="overlay" id="strains">
   <div class="box">
     <h2>Strains</h2>
-    <p class="sub">Each strain has its own perk and grows stronger as you level it. Unlock new strains by reaching their goal in a run. Click a strain to infect with it.</p>
+    <p class="sub">Each strain has its own perk and grows stronger as you level it with plasma. Most unlock by reaching a map level; two need a special achievement. Click a strain to infect with it.</p>
     <p class="sub mutagen" id="mutagen"></p>
     <div class="grid" id="strainGrid"></div>
     <button class="btn" data-back>Back</button>
@@ -223,7 +228,7 @@
 <div class="overlay" id="scores">
   <div class="box">
     <h2>High scores</h2>
-    <div class="scroll"><table><thead><tr><th>#</th><th>Score</th><th>Time</th><th>Level</th><th>Kills</th><th>Strain</th><th>Date</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Score</th><th>Map</th><th>Time</th><th>Level</th><th>Kills</th><th>Strain</th><th>Date</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
     <div class="lifetime" id="lifetime"></div>
     <button class="btn" data-back>Back</button>
   </div>
@@ -281,7 +286,7 @@
       <span><kbd>Esc</kbd> / <kbd>P</kbd></span><span>Pause menu, with settings</span>
       <span><kbd>M</kbd> / <kbd>N</kbd></span><span>Mute music / sound effects</span>
     </div>
-    <p class="sub">Mutations come in Common, Rare, Epic and Legendary grades; better grades give more ranks at once, up to each mutation's cap. Every 40 seconds the immune system closes a ring of mixed cells around you, every 2½ minutes a boss hunts you down, and every 10 levels a pack of bosses arrives at once.</p>
+    <p class="sub">Destroy enough immune cells to clear a map level; every fifth map level is a boss level, cleared by killing its bosses. Each map level makes the immune system much stronger. Mutations come in Common, Rare, Epic and Legendary grades. Clearing map levels earns plasma, which levels up your strains. Reach map level 10, 25, 50 and every 50 after to unlock it as a starting checkpoint.</p>
     <button class="btn" data-back>Back</button>
   </div>
 </div>

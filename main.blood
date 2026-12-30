@@ -2,8 +2,8 @@
 namespace virus
 
 @export("game_new")
-pub fn game_new(seed: u32, vw: f32, vh: f32, strain: u32, tier: u32) -> u64 {
-    match std.hot.try_box_new(new_game(seed, vw, vh, strain, tier)) {
+pub fn game_new(seed: u32, vw: f32, vh: f32, strain: u32, tier: u32, start_map: u32) -> u64 {
+    match std.hot.try_box_new(new_game(seed, vw, vh, strain, tier, start_map)) {
         .Ok(h) => h,
         .Err(_) => 0,
     }
@@ -68,14 +68,14 @@ pub fn game_hud(h: u64, mut out: [f32]) -> u32 {
 // ── tests ─────────────────────────────────────────────────────────────────────────────────────
 
 test "a new game starts alive with cells around" {
-    let g = new_game(1, 1280.0, 720.0, 0, 0)
+    let g = new_game(1, 1280.0, 720.0, 0, 0, 1)
     assert g.state == S_PLAY
     assert g.cells.len() == CELL_TARGET
     assert g.p.hp == 100.0
 }
 
 test "immune cells arrive and the virus fires at them" {
-    let g = new_game(3, 1280.0, 720.0, 0, 0)
+    let g = new_game(3, 1280.0, 720.0, 0, 0, 1)
     for _i in 0..600 {
         step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
         if g.state == S_LEVELUP {
@@ -87,7 +87,7 @@ test "immune cells arrive and the virus fires at them" {
 }
 
 test "eating blood levels the virus up and offers mutations" {
-    let g = new_game(5, 1280.0, 720.0, 0, 0)
+    let g = new_game(5, 1280.0, 720.0, 0, 0, 1)
     g.p.blood = 100.0
     step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
     assert g.state == S_LEVELUP
@@ -99,7 +99,7 @@ test "eating blood levels the virus up and offers mutations" {
 }
 
 test "mutation ranks stop at their cap and feeding never compounds" {
-    let g = new_game(21, 1280.0, 720.0, 0, 0)
+    let g = new_game(21, 1280.0, 720.0, 0, 0, 1)
     for _i in 0..40 {
         apply_mutation(mut g, M_HEMOPHAGE, G_LEGENDARY)
         apply_mutation(mut g, M_VIRULENCE, G_RARE)
@@ -111,7 +111,7 @@ test "mutation ranks stop at their cap and feeding never compounds" {
 }
 
 test "offers skip maxed mutations, fit their grade to the room left, and fall back to transfusion" {
-    let g = new_game(23, 1280.0, 720.0, ST_PRISM, ST_PRISM)
+    let g = new_game(23, 1280.0, 720.0, ST_PRISM, ST_PRISM, 1)
     for i in 0..MUTATIONS {
         g.ranks[i] = g.caps[i] - 1
     }
@@ -134,16 +134,16 @@ test "offers skip maxed mutations, fit their grade to the room left, and fall ba
 }
 
 test "strains start with their perks and later strains raise the caps" {
-    let a = new_game(25, 1280.0, 720.0, ST_CLASSIC, ST_CLASSIC)
-    let b = new_game(25, 1280.0, 720.0, ST_PRION, ST_PRION)
-    let c = new_game(25, 1280.0, 720.0, ST_PRISM, ST_PRISM)
+    let a = new_game(25, 1280.0, 720.0, ST_CLASSIC, ST_CLASSIC, 1)
+    let b = new_game(25, 1280.0, 720.0, ST_PRION, ST_PRION, 1)
+    let c = new_game(25, 1280.0, 720.0, ST_PRISM, 30, 1)
     assert a.p.orbitals == 0 && b.p.orbitals == 2
     assert c.caps[M_VIRULENCE.to_u64()] == a.caps[M_VIRULENCE.to_u64()] + 3
     assert c.p.shots == 2 && c.p.swarm_lv == 1
 }
 
 test "hemorrhage burst damages nearby immune cells" {
-    let g = new_game(7, 1280.0, 720.0, 0, 0)
+    let g = new_game(7, 1280.0, 720.0, 0, 0, 1)
     g.p.burst_lv = 1
     g.enemies.push(make_enemy(E_MACROPHAGE, 1, 60.0, 0.0, 1.0))
     let hp0 = g.enemies[0].hp
@@ -152,7 +152,7 @@ test "hemorrhage burst damages nearby immune cells" {
 }
 
 test "manual aim shoots at the mouse even with no immune cells around" {
-    let g = new_game(13, 1280.0, 720.0, 0, 0)
+    let g = new_game(13, 1280.0, 720.0, 0, 0, 1)
     step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, B_AIM)
     assert g.manual_aim
     for _i in 0..40 {
@@ -165,7 +165,7 @@ test "manual aim shoots at the mouse even with no immune cells around" {
 }
 
 test "score rises with time and kills, and boss kills are counted" {
-    let g = new_game(15, 1280.0, 720.0, 0, 0)
+    let g = new_game(15, 1280.0, 720.0, 0, 0, 1)
     step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
     let s0 = g.score
     assert s0 > 0.0
@@ -177,23 +177,32 @@ test "score rises with time and kills, and boss kills are counted" {
     assert g.score >= s0 + 1000.0
 }
 
-test "level milestones send a boss pack and rings mix immune cell kinds" {
-    let g = new_game(27, 1280.0, 720.0, 0, 0)
-    g.p.level = 19
-    g.p.blood = g.p.blood_next
+test "kill quotas raise the map level and every fifth level is a boss level" {
+    let g = new_game(27, 1280.0, 720.0, 0, 0, 4)
+    assert g.map == 4 && !g.boss_level
+    g.map_kills = quota(4)
     step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
-    assert g.p.level == 20
-    choose(mut g, 0)
+    assert g.map == 5 && g.boss_level && g.plasma > 0.0
     step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
     let bosses: u32 = 0
-    let eos: u32 = 0
     for e in g.enemies {
         if is_boss(e.kind) { bosses += 1 }
-        if e.kind == E_EOSIN { eos += 1 }
     }
-    assert bosses == 2 && eos == 1
-    let r = new_game(29, 1280.0, 720.0, 0, 0)
-    r.t = 200.0
+    assert bosses == boss_count(5)
+    // Killing every boss clears the level; no hit taken counts as a flawless clear.
+    for e in mut g.enemies {
+        if is_boss(e.kind) { e.hp = 0.0 }
+    }
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
+    assert g.map == 6 && !g.boss_level
+    assert g.nohit_best == 5
+}
+
+test "monsters get much harder per map level and rings mix every kind fielded" {
+    let a = make_enemy(E_NEUTROPHIL, 1, 0.0, 0.0, 1.0)
+    let b = make_enemy(E_NEUTROPHIL, 2, 0.0, 0.0, 11.0)
+    assert b.hp > a.hp * 4.0 && b.dmg > a.dmg
+    let r = new_game(29, 1280.0, 720.0, 0, 0, 10)
     let seen: Vec<u32> = Vec.filled(ENEMY_KINDS, 0u32)
     for i in 0..60 {
         let k = ring_kind(mut r, 0, i)
@@ -202,18 +211,20 @@ test "level milestones send a boss pack and rings mix immune cell kinds" {
     assert seen[0] > 0 && seen[1] > 0 && seen[2] > 0 && seen[3] > 0
 }
 
-test "immune adaptation grows with time and blunts hits" {
-    assert adaptation(60.0) == 0.0
-    assert adaptation(600.0) > adaptation(400.0)
-    assert armored(50.0, 20.0) == 30.0
-    assert armored(10.0, 500.0) > 0.0
-    let lo = new_game(33, 1280.0, 720.0, ST_PRION, 2)
-    let hi = new_game(33, 1280.0, 720.0, ST_PRION, 5)
-    assert hi.p.dmg > lo.p.dmg && hi.caps[0] > lo.caps[0]
+test "feeding is steady, then a frenzy from two to four minutes, then slow" {
+    assert frenzy(60.0) < frenzy(180.0)
+    assert frenzy(600.0) < frenzy(60.0)
+}
+
+test "strain levels raise base stats and, every ten levels, the caps" {
+    let lo = new_game(33, 1280.0, 720.0, ST_PRION, 2, 1)
+    let hi = new_game(33, 1280.0, 720.0, ST_PRION, 25, 1)
+    assert hi.p.dmg > lo.p.dmg && hi.p.max_hp > lo.p.max_hp
+    assert hi.caps[0] == lo.caps[0] + 2
 }
 
 test "eosinophils spray granules" {
-    let g = new_game(31, 1280.0, 720.0, 0, 0)
+    let g = new_game(31, 1280.0, 720.0, 0, 0, 1)
     g.enemies.push(make_enemy(E_EOSIN, 1, 500.0, 0.0, 1.0))
     for _i in 0..120 {
         step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
@@ -222,7 +233,7 @@ test "eosinophils spray granules" {
 }
 
 test "the virus dies when overwhelmed" {
-    let g = new_game(9, 1280.0, 720.0, 0, 0)
+    let g = new_game(9, 1280.0, 720.0, 0, 0, 1)
     g.p.inv = 0.0
     g.p.hp = 1.0
     g.enemies.push(make_enemy(E_MACROPHAGE, 1, 5.0, 0.0, 1.0))
@@ -231,7 +242,7 @@ test "the virus dies when overwhelmed" {
 }
 
 test "draw and hud fill their buffers" {
-    let h = game_new(11, 1280.0, 720.0, 0, 0)
+    let h = game_new(11, 1280.0, 720.0, 0, 0, 1)
     assert h != 0
     let st = game_step(h, 0.016, 1.0, 0.0, 0.0, 0.0, 0)
     assert st == S_PLAY
