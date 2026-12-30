@@ -7,7 +7,7 @@ const Save = (() => {
   const MAX_SCORES = 10;
 
   const fresh = () => ({
-    settings: { music: 0.7, sfx: 0.8, musicMuted: false, sfxMuted: false, aim: 'auto' },
+    settings: { music: 0.7, sfx: 0.8, musicMuted: false, sfxMuted: false, aim: 'auto', target: 'nearest' },
     skin: 'classic',
     unlocked: ['classic'],
     levels: {}, // strain id -> levels bought

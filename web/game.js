@@ -45,7 +45,7 @@ const keys = new Set();
 let mouseX = 0, mouseY = 0;
 const cam = { x: 0, y: 0 };
 let hud = new Float32Array(HUD_LEN);
-let aimPulse = false, prevEv = null;
+let prevEv = null;
 let screen = 'menu', backTo = 'menu';
 let runRecorded = false, runUnlocks = [], unlockCheckAt = 0;
 let toastTimer = 0;
@@ -229,6 +229,9 @@ function fillSettings() {
   $('sfxMute').classList.toggle('on', s.sfxMuted);
   $('aimAuto').classList.toggle('on', s.aim !== 'manual');
   $('aimManual').classList.toggle('on', s.aim === 'manual');
+  $('targetNear').classList.toggle('on', s.target !== 'boss');
+  $('targetBoss').classList.toggle('on', s.target === 'boss');
+  $('targetRow').classList.toggle('dim', s.aim === 'manual');
   resetArmed = false;
   $('resetBtn').textContent = 'Reset scores and strains';
 }
@@ -247,8 +250,10 @@ $('sfxVol').oninput = () => {
 $('sfxVol').onchange = () => Sound.play('pickup');
 $('musicMute').onclick = () => { toggleMute('musicMuted'); fillSettings(); };
 $('sfxMute').onclick = () => { toggleMute('sfxMuted'); fillSettings(); };
-$('aimAuto').onclick = () => setAimPref('auto');
-$('aimManual').onclick = () => setAimPref('manual');
+$('aimAuto').onclick = () => setAim('aim', 'auto');
+$('aimManual').onclick = () => setAim('aim', 'manual');
+$('targetNear').onclick = () => setAim('target', 'nearest');
+$('targetBoss').onclick = () => setAim('target', 'boss');
 $('resetBtn').onclick = () => {
   if (!resetArmed) {
     resetArmed = true;
@@ -268,12 +273,16 @@ function toggleMute(key) {
   settings()[key] = !settings()[key];
   applySound(); Save.write();
 }
-function setAimPref(mode) {
-  settings().aim = mode;
+/** Sends the aim settings to the game: manual (mouse) or auto, and auto's target priority. */
+function applyAim() {
+  if (handle) ex.game_set_aim(handle, settings().aim === 'manual' ? 1 : 0, settings().target === 'boss' ? 1 : 0);
+}
+function setAim(key, value) {
+  settings()[key] = value;
   Save.write();
+  Sound.play('click');
   fillSettings();
-  // Bring a run in progress in line with the new preference.
-  if (handle && (hud[28] === 1) !== (mode === 'manual')) aimPulse = true;
+  applyAim();
 }
 
 // ── runs ──────────────────────────────────────────────────────────────────────────────────────
@@ -285,7 +294,7 @@ function newGame() {
   hud = new Float32Array(HUD_LEN);
   lastState = -1; paused = false; prevEv = null;
   runRecorded = false; runUnlocks = [];
-  aimPulse = settings().aim === 'manual';
+  applyAim();
   Sound.init();
   applySound();
   Sound.stopMusic(0.2);
@@ -366,7 +375,6 @@ $('menuBtn').onclick = () => quitToMenu();
 $('resumeBtn').onclick = () => setPaused(false);
 $('quitBtn').onclick = () => quitToMenu();
 $('pauseBtn').onclick = (e) => { e.currentTarget.blur(); setPaused(true); };
-$('aimBtn').onclick = (e) => { e.currentTarget.blur(); toggleAim(); };
 
 function setPaused(on) {
   if (!handle || lastState === 2) return;
@@ -403,22 +411,13 @@ window.addEventListener('keydown', (e) => {
   if (screen === 'dead' && k === 'enter') { newGame(); return; }
   if (screen === 'game' && k === 'p') setPaused(true);
   else if (screen === 'pause' && k === 'p') setPaused(false);
-  if (screen === 'game' && (k === 'f' || k === 'tab')) { e.preventDefault(); toggleAim(); }
   if (screen === 'levelup' && ['1', '2', '3'].includes(k)) choose(+k - 1);
   if (screen === 'levelup' && k === 'r') chooseRandom();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => { keys.clear(); if (screen === 'game') setPaused(true); });
 cvs.addEventListener('mousemove', (e) => { mouseX = e.clientX; mouseY = e.clientY; });
-cvs.addEventListener('contextmenu', (e) => { e.preventDefault(); if (screen === 'game') toggleAim(); });
-
-function toggleAim() {
-  if (!handle || lastState === 2) return;
-  aimPulse = true;
-  settings().aim = hud[28] === 1 ? 'auto' : 'manual';
-  Save.write();
-  Sound.play('click');
-}
+cvs.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function axis() {
   let x = 0, y = 0;
@@ -429,9 +428,7 @@ function axis() {
   return [x, y];
 }
 function buttons() {
-  const aim = aimPulse ? 8 : 0;
-  aimPulse = false;
-  return (keys.has('q') ? 1 : 0) | (keys.has(' ') || keys.has('shift') ? 2 : 0) | (keys.has('e') ? 4 : 0) | aim;
+  return (keys.has('q') ? 1 : 0) | (keys.has(' ') || keys.has('shift') ? 2 : 0) | (keys.has('e') ? 4 : 0);
 }
 
 let lastPick = 0;
@@ -507,8 +504,6 @@ function updateHud(t) {
   $('mapLv').textContent = hud[20];
   $('quota').textContent = hud[73] ? `${hud[72]} / ${hud[73]} kills` : 'BOSS LEVEL';
   const manual = hud[28] === 1;
-  $('aimBtn').firstChild.textContent = manual ? 'Aim: Manual' : 'Aim: Auto';
-  $('aimBtn').classList.toggle('manual', manual);
   cvs.classList.toggle('manual', manual && state !== 2 && screen === 'game');
   if (prevEv) for (const [i, name] of EVENTS) if (hud[i] > prevEv[i]) Sound.play(name);
   prevEv = hud;

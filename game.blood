@@ -211,6 +211,8 @@ pub struct Game {
     pub c2: u32
     pub shake: f32
     pub manual_aim: bool
+    /// Auto aim prefers bosses in range over the nearest immune cell.
+    pub boss_focus: bool
     pub aim_x: f32
     pub aim_y: f32
     // Running totals of events; the browser plays a sound when one goes up.
@@ -324,7 +326,7 @@ pub fn new_game(seed: u32, vw: f32, vh: f32, strain: u32, tier: u32, start_map: 
         spawn_t: 1.5, wave_t: 45.0, next_id: 1,
         kills: 0, eaten: 0, pending: 0, c0: 0, c1: 0, c2: 0,
         shake: 0.0, prev_buttons: 0, boss_hp: 0.0,
-        manual_aim: false, aim_x: 0.0, aim_y: 0.0,
+        manual_aim: false, boss_focus: false, aim_x: 0.0, aim_y: 0.0,
         n_shots: 0, n_hits: 0, n_pickups: 0, n_hurts: 0, n_bursts: 0, n_dashes: 0, n_swarms: 0,
         n_bosses: 0, n_waves: 0, n_boss_kills: 0, score: 0.0,
         strain: std.num.min(strain, STRAINS - 1), tier: tier,
@@ -587,8 +589,9 @@ pub fn fire(mut g: Game, dt: f32) {
     if g.manual_aim {
         best = -1.0
     }
+    // Boss focus: a boss in range wins over anything else (by pretending it's 10,000 units closer).
     for e in g.enemies {
-        let d = len2(e.x - p.x, e.y - p.y) - e.r
+        let d = len2(e.x - p.x, e.y - p.y) - e.r - (if g.boss_focus && is_boss(e.kind) && len2(e.x - p.x, e.y - p.y) < 900.0 { 10000.0 } else { 0.0 })
         if d < best {
             best = d
             tx = e.x
