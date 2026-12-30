@@ -1,0 +1,86 @@
+# Builds Hemovore with Blood (tests + wasm + single-file bundle) and deploys it to GitHub Pages.
+# Pull requests only build, as a check; pushes to main also deploy.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: 0.0.28
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Clang and wasm-ld
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld
+          echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
+          echo "BLOOD_WASM_LD=$(command -v wasm-ld || ls /usr/bin/wasm-ld-* | sort -V | tail -1)" >> "$GITHUB_ENV"
+          clang --version | head -1
+
+      - name: Cache Blood
+        id: blood-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/blood
+          key: blood-${{ env.BLOOD_VERSION }}-linux-x86_64
+
+      - name: Install Blood (verified release archive)
+        if: steps.blood-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          archive="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          base="https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION"
+          tmp=$(mktemp -d)
+          curl -fsSL "$base/$archive" -o "$tmp/$archive"
+          curl -fsSL "$base/SHA256SUMS.txt" -o "$tmp/SHA256SUMS.txt"
+          (cd "$tmp" && grep "  $archive\$" SHA256SUMS.txt | sha256sum -c -)
+          mkdir -p "$HOME/.local/blood"
+          tar -xzf "$tmp/$archive" -C "$HOME/.local/blood"
+
+      - name: Put Blood on PATH
+        run: |
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+          "$HOME/.local/blood/blood" --version
+
+      - name: Test and build
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp dist/hemovore.html _site/index.html
+          touch _site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

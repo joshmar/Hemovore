@@ -4,10 +4,14 @@
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
-$bloodBin = Join-Path $env:LOCALAPPDATA 'Programs\Blood\bin'
-$llvmBin = 'C:\Program Files\LLVM\bin'
-foreach ($dir in @($bloodBin, $llvmBin)) {
-    if ((Test-Path $dir) -and -not ($env:Path -split ';' -contains $dir)) { $env:Path = "$dir;$env:Path" }
+# On Windows, find Blood and LLVM in their default install folders. Elsewhere (CI on Linux),
+# blood, clang and wasm-ld are expected on PATH.
+if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+    $bloodBin = Join-Path $env:LOCALAPPDATA 'Programs\Blood\bin'
+    $llvmBin = 'C:\Program Files\LLVM\bin'
+    foreach ($dir in @($bloodBin, $llvmBin)) {
+        if ((Test-Path $dir) -and -not ($env:Path -split ';' -contains $dir)) { $env:Path = "$dir;$env:Path" }
+    }
 }
 
 blood test
