@@ -41,6 +41,16 @@ pub fn game_max_out(h: u64) -> u32 {
     } ?? 0
 }
 
+/// Aim settings: manual (aim at the mouse) and, for auto aim, whether bosses come first.
+@export("game_set_aim")
+pub fn game_set_aim(h: u64, manual: u32, boss_focus: u32) -> u32 {
+    std.hot.try_with_box_mut(h) { mut g: Game =>
+        g.manual_aim = manual != 0
+        g.boss_focus = boss_focus != 0
+        1u32
+    } ?? 0
+}
+
 @export("game_choose")
 pub fn game_choose(h: u64, slot: u32) -> u32 {
     std.hot.try_with_box_mut(h) { mut g: Game =>
@@ -230,6 +240,22 @@ test "eosinophils spray granules" {
         step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
     }
     assert g.antibodies.len() > 4
+}
+
+test "boss focus makes auto aim shoot the boss over a nearer cell" {
+    let g = new_game(35, 1280.0, 720.0, 0, 0, 1)
+    g.enemies.push(make_enemy(E_NEUTROPHIL, 1, -100.0, 0.0, 1.0))
+    g.enemies.push(make_enemy(E_NK, 2, 500.0, 0.0, 1.0))
+    g.boss_focus = true
+    g.p.fire_cd = 0.0
+    fire(mut g, 0.016)
+    assert g.spores.len() > 0 && g.spores[0].vx > 0.0
+    let n = new_game(35, 1280.0, 720.0, 0, 0, 1)
+    n.enemies.push(make_enemy(E_NEUTROPHIL, 1, -100.0, 0.0, 1.0))
+    n.enemies.push(make_enemy(E_NK, 2, 500.0, 0.0, 1.0))
+    n.p.fire_cd = 0.0
+    fire(mut n, 0.016)
+    assert n.spores.len() > 0 && n.spores[0].vx < 0.0
 }
 
 test "the virus dies when overwhelmed" {

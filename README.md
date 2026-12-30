@@ -13,8 +13,8 @@ The browser (`web/game.js`) only forwards input and draws the list of shapes Blo
 - Double-click `dist/hemovore.html` (after `./build.ps1`), or
 - serve `web/` over http (`python -m http.server 8765 --directory web`) and open http://localhost:8765
 
-WASD/arrows to swim. Spores fire automatically at the nearest immune cell; press F or right-click
-to switch to manual aim (spores fire at your mouse). Eat red cells and blood drops to level up and
+WASD/arrows to swim. Spores fire automatically at the nearest immune cell, or at bosses first, or at
+your mouse with manual aim (all under Settings → Aim). Eat red cells and blood drops to level up and
 pick mutations (1/2/3, R or the button for a random pick; hold the key to keep picking through a
 backlog). Q = Hemorrhage Burst, Space = Cytokine Dash, E = Clone Swarm (once mutated).
 Esc/P opens the pause menu; M/N mute music and sound effects.

@@ -128,6 +128,7 @@
   .seg .btn { flex: 1; padding: 8px; min-height: 38px; font-size: 14px; }
   .seg .btn.on { border-color: rgba(125,255,79,.7); color: var(--toxic); }
   .danger { color: #ff8a8a; }
+  .setting.dim .seg { opacity: .45; }
   @media (max-width: 520px) { .setting { grid-template-columns: 1fr 48px; } .setting input, .seg { grid-column: 1 / -1; } }
 
   .controls { display: inline-grid; grid-template-columns: auto auto; gap: 8px 18px; text-align: left; font-size: 14px; color: var(--dim); margin: 12px 0 26px; }
@@ -184,7 +185,6 @@
   <div id="toast"></div>
   <div class="corner">
     <button id="pauseBtn" title="Pause (Esc)">Pause<kbd>Esc</kbd></button>
-    <button id="aimBtn" title="Toggle aim mode (F or right-click)">Aim: Auto<kbd>F</kbd></button>
   </div>
   <div class="abilities">
     <div class="ab" id="ab0"><span class="key">Q</span><span class="icon">💥</span><span class="lv"></span><div class="cd"></div></div>
@@ -262,6 +262,10 @@
         <label>Aim</label>
         <div class="seg"><button class="btn" id="aimAuto">Auto</button><button class="btn" id="aimManual">Manual (mouse)</button></div>
       </div>
+      <div class="setting" id="targetRow">
+        <label title="Who auto aim shoots at">Auto target</label>
+        <div class="seg"><button class="btn" id="targetNear">Nearest</button><button class="btn" id="targetBoss">Bosses first</button></div>
+      </div>
       <div class="setting">
         <label>Progress</label>
         <div class="seg"><button class="btn danger" id="resetBtn">Reset scores and strains</button></div>
@@ -277,7 +281,7 @@
     <div class="controls">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows</span><span>Swim</span>
       <span>Auto aim</span><span>Spores fire at the nearest immune cell</span>
-      <span><kbd>F</kbd> / right-click</span><span>Switch to manual aim: spores fire at your mouse</span>
+      <span>Settings → Aim</span><span>Manual aim fires at your mouse; auto aim can target the nearest cell or bosses first</span>
       <span>Red cells and blood drops</span><span>Eat them to grow, score and level up</span>
       <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / <kbd>R</kbd></span><span>Pick a mutation (R: random). Hold to keep picking</span>
       <span><kbd>Q</kbd></span><span>Hemorrhage Burst, once you've mutated it</span>
