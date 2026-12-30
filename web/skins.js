@@ -20,27 +20,35 @@ function checkpoints(best) {
 
 const SKINS = [
   { id: 'classic', name: 'Hemovore', how: 'Your original strain.',
+    sig: { ic: '🩸', nm: 'Blood Surge', ds: 'Heal 25% and replicate 60% faster for 5 s.' },
     perk: 'Balanced. No signature perk.',
     glow: '125,255,79', spore: '#c8ff8a', test: () => true },
   { id: 'phage', name: 'Crimson Phage', how: 'Reach map level 10.',
+    sig: { ic: '💉', nm: 'Injection Barrage', ds: 'Fire a fan of 14 heavy piercing spores at the mouse.' },
     perk: 'Starts with Spore Volley.',
     glow: '255,70,90', spore: '#ff8a9a', test: (p) => p.map >= 10 },
   { id: 'prion', name: 'Prion Coil', how: 'Reach map level 25.',
+    sig: { ic: '🌀', nm: 'Misfold', ds: 'Orbitals swing out wide and hit twice as hard for 6 s (at least three).' },
     perk: 'Starts with 2 Orbitals and can grow 2 more than any other strain.',
     glow: '190,110,255', spore: '#d9b0ff', test: (p) => p.map >= 25 },
   { id: 'plague', name: 'Plague Bloom', how: 'Reach map level 50.',
+    sig: { ic: '☣️', nm: 'Pandemic', ds: 'Your aura blooms to twice the size and turns far more toxic for 5 s.' },
     perk: 'Starts with Toxic Aura rank 2. Red cells heal twice as much.',
     glow: '255,214,74', spore: '#ffe680', test: (p) => p.map >= 50 },
   { id: 'filo', name: 'Filament', how: 'Reach map level 75.',
+    sig: { ic: '〰️', nm: 'Tendril Lash', ds: 'A heavy cone strike toward the mouse that hurls cells back.' },
     perk: 'Starts with Cytokine Dash and Flagella 2.',
     glow: '90,210,255', spore: '#a8ecff', test: (p) => p.map >= 75 },
   { id: 'void', name: 'Void Strain', how: 'Special: clear boss level 30 or higher without taking a hit.',
+    sig: { ic: '🕳️', nm: 'Singularity', ds: 'A vortex at the mouse pulls immune cells in and grinds them for 3.5 s.' },
     perk: 'Starts with Hemorrhage Burst 2 and Piercing.',
     glow: '60,240,255', spore: '#7ff6ff', test: (p) => p.flawless >= 30 },
   { id: 'gold', name: 'Gilded Capsid', how: 'Special: earn 1,500 plasma in one run.',
+    sig: { ic: '🛡️', nm: 'Gilded Shell', ds: 'Untouchable for 3 s; cells touching the shell burn and bounce off.' },
     perk: 'Starts with Hardened Capsid 2. +25% score.',
     glow: '255,200,60', spore: '#ffe9a0', test: (p) => p.plasma >= 1500 },
   { id: 'prism', name: 'Prismatic Mutant', how: 'Reach map level 150.',
+    sig: { ic: '🌈', nm: 'Spectrum', ds: 'Unleash a random other strain\'s signature.' },
     perk: 'Starts with Virulence, Rapid Replication, Volley and Clone Swarm.',
     glow: '255,255,255', spore: '#ffffff', test: (p) => p.map >= 150 },
 ];
@@ -65,8 +73,9 @@ function skinGlow(skin, t) {
   return `${c(0)},${c(2.1)},${c(4.2)}`;
 }
 
-/** Draws the virus in `skin` on context `c`. `inv` >= 10 means dashing, (0, 10) blinks. */
-function drawSkin(c, skin, x, y, r, angle, hurt, level, inv, mini, t) {
+/** Draws the virus in `skin` on context `c`. `inv` >= 10 means dashing, (0, 10) blinks.
+ *  `face` (radians, optional) turns the body that way and points its eye there. */
+function drawSkin(c, skin, x, y, r, angle, hurt, level, inv, mini, t, face) {
   const dashing = inv >= 10;
   const blink = !dashing && inv > 0 && Math.floor(inv * 20) % 2 === 0;
   const glow = skinGlow(skin, t);
@@ -78,8 +87,30 @@ function drawSkin(c, skin, x, y, r, angle, hurt, level, inv, mini, t) {
   c.fillStyle = g;
   c.beginPath(); c.arc(x, y, r * 2.4, 0, 6.283); c.fill();
   const spikes = mini ? 7 : 9 + Math.min(14, level);
+  const facing = face !== undefined && face !== null;
+  if (facing) {
+    // Turn the body so its front (FRONT[id], in its own drawing) points at `face`.
+    c.translate(x, y); c.rotate(face - (FRONT[skin.id] || 0)); c.translate(-x, -y);
+  }
   (BODIES[skin.id] || BODIES.classic)(c, x, y, r, angle, hurt > 0, spikes, t);
+  if (facing && skin.id !== 'phage') eye(c, x + (FRONT_EYE[skin.id] ?? 0.36) * r, y, r, hurt > 0, t);
   c.restore();
+}
+
+/** Where each body's front points in its own drawing (the phage's head is up). */
+const FRONT = { phage: -Math.PI / 2 };
+/** How far forward the eye sits, as a share of the radius. */
+const FRONT_EYE = { prion: 0.18, filo: 0.05 };
+
+/** A glossy eye looking along +x (the canvas is already turned to face the target). */
+function eye(c, x, y, r, hurt, t) {
+  const blink = (t % 4.3) < 0.12 ? 0.15 : 1;
+  c.fillStyle = 'rgba(255,255,240,0.95)';
+  c.beginPath(); c.ellipse(x, y, r * 0.27, r * 0.24 * blink, 0, 0, 6.283); c.fill();
+  c.fillStyle = hurt ? '#c8102e' : '#140208';
+  c.beginPath(); c.ellipse(x + r * 0.09, y, r * 0.13, r * 0.14 * blink, 0, 0, 6.283); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.9)';
+  c.beginPath(); c.arc(x + r * 0.13, y - r * 0.05 * blink, r * 0.04, 0, 6.283); c.fill();
 }
 
 function spikesOut(c, x, y, r, angle, n, len, stem, knob, knobR) {

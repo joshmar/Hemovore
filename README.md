@@ -16,7 +16,8 @@ The browser (`web/game.js`) only forwards input and draws the list of shapes Blo
 WASD/arrows to swim. Spores fire automatically at the nearest immune cell, or at bosses first, or at
 your mouse with manual aim (all under Settings → Aim; T swaps auto aim's target during a run). Eat red cells and blood drops to level up and
 pick mutations (1/2/3, R or the button for a random pick; hold the key to keep picking through a
-backlog). Q = Hemorrhage Burst, Space = Cytokine Dash, E = Clone Swarm (once mutated).
+backlog). Q = Hemorrhage Burst, Space = Cytokine Dash, E = Clone Swarm (once mutated),
+C or right-click = your strain's signature ability. The virus turns to face your mouse.
 Esc/P opens the pause menu; M/N mute music and sound effects.
 
 **Mutations** stack additively in ranks up to a cap per mutation, so no upgrade compounds forever.
@@ -43,16 +44,16 @@ earns **plasma**, which levels strains up: +8% damage, +5% health, +2% fire rate
 per level (compounding), and every ten levels +1 to every mutation cap. Strains can reach level 10
 per strain you've unlocked, and new strains start higher (Crimson Phage at 6, Prion Coil at 11, ...).
 
-| Strain | Unlocked by | Perk |
-|---|---|---|
-| Hemovore | Default | None |
-| Crimson Phage | Reach map level 10 | Starts with Spore Volley |
-| Prion Coil | Reach map level 25 | Starts with 2 Orbitals, Orbital cap +2 |
-| Plague Bloom | Reach map level 50 | Toxic Aura rank 2, red cells heal double |
-| Filament | Reach map level 75 | Cytokine Dash and Flagella 2 |
-| Void Strain | Special: clear boss level 30+ without a hit | Hemorrhage Burst 2 and Piercing |
-| Gilded Capsid | Special: earn 1,500 plasma in one run | Hardened Capsid 2, +25% score |
-| Prismatic Mutant | Reach map level 150 | Virulence, Rapid Replication, Volley and Clone Swarm |
+| Strain | Unlocked by | Perk | Signature (C / right-click) |
+|---|---|---|---|
+| Hemovore | Default | None | Blood Surge: heal 25%, replicate 60% faster |
+| Crimson Phage | Reach map level 10 | Starts with Spore Volley | Injection Barrage: fan of 14 heavy piercing spores |
+| Prion Coil | Reach map level 25 | Starts with 2 Orbitals, Orbital cap +2 | Misfold: orbitals swing wide and hit twice as hard |
+| Plague Bloom | Reach map level 50 | Toxic Aura rank 2, red cells heal double | Pandemic: a huge, far more toxic aura |
+| Filament | Reach map level 75 | Cytokine Dash and Flagella 2 | Tendril Lash: cone strike that hurls cells back |
+| Void Strain | Special: clear boss level 30+ without a hit | Hemorrhage Burst 2 and Piercing | Singularity: a vortex at the mouse that pulls cells in |
+| Gilded Capsid | Special: earn 1,500 plasma in one run | Hardened Capsid 2, +25% score | Gilded Shell: untouchable, contact burns cells |
+| Prismatic Mutant | Reach map level 150 | Virulence, Rapid Replication, Volley and Clone Swarm | Spectrum: a random other strain's signature |
 
 `tools/balance_bot.mjs` measures this: `GOD=1` starts a run with every mutation at its cap (a strain
 level's ceiling), `STRAIN`/`TIER` pick the strain and its level, `START` the map level, `SEEDS`/`MAXS`

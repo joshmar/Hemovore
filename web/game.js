@@ -24,12 +24,12 @@ const GRADES = [
 ];
 const ENEMY_NAMES = ['Neutrophils', 'T-cells', 'Macrophages', 'B-cells', 'Natural Killers', 'Eosinophils'];
 
-const PALETTE = ['#e0182a', '#f4e6ff', '#ff6a3a', '#7dff4f', '#c4ff6a', '#ffd84a'];
+const PALETTE = ['#e0182a', '#f4e6ff', '#ff6a3a', '#7dff4f', '#c4ff6a', '#ffd84a', '#7ff6ff'];
 const DRAW_CAP = 8 * 8192;
-const HUD_LEN = 101;
+const HUD_LEN = 105;
 // HUD slots holding running event totals, and the sound each one plays when it goes up.
 const EVENTS = [[29, 'shoot'], [30, 'hit'], [31, 'pickup'], [32, 'hurt'], [33, 'burst'], [34, 'dash'],
-  [35, 'swarm'], [36, 'boss'], [37, 'wave'], [38, 'eat'], [39, 'kill'], [5, 'levelup']];
+  [35, 'swarm'], [36, 'boss'], [37, 'wave'], [38, 'eat'], [39, 'kill'], [5, 'levelup'], [103, 'burst']];
 const SCREENS = ['menu', 'strains', 'scores', 'stats', 'settings', 'howto', 'pause', 'levelup', 'dead'];
 
 let ctx;
@@ -45,7 +45,7 @@ const keys = new Set();
 let mouseX = 0, mouseY = 0;
 const cam = { x: 0, y: 0 };
 let hud = new Float32Array(HUD_LEN);
-let prevEv = null;
+let prevEv = null, face = 0, dtRender = 0, lastRender = 0, sigPulse = false;
 let screen = 'menu', backTo = 'menu';
 let runRecorded = false, runUnlocks = [], unlockCheckAt = 0;
 let toastTimer = 0;
@@ -134,10 +134,10 @@ function fillStrains() {
     const next = !have;
     const tier = strainTier(s);
     const info = have
-      ? `<div class="how">${esc(s.perk)}</div><div class="tier">Level ${tier + 1}: ${tierText(tier)}</div>` +
+      ? `<div class="sig">${s.sig.ic} <b>${esc(s.sig.nm)}</b>: ${esc(s.sig.ds)}</div><div class="how">${esc(s.perk)}</div><div class="tier">Level ${tier + 1}: ${tierText(tier)}</div>` +
         `<button class="btn up" data-up="${s.id}" ${canUpgrade(s) ? '' : 'disabled'}>` +
         `${tier < levelCap() - 1 ? `Level up · 🩸 ${fmtNum(levelCost(tier))}` : 'Max level · unlock a strain to raise it'}</button>`
-      : `<div class="how">Goal: ${esc(s.how)}</div>`;
+      : `<div class="sig">${s.sig.ic} <b>${esc(s.sig.nm)}</b>: ${esc(s.sig.ds)}</div><div class="how">Goal: ${esc(s.how)}</div>`;
     return `<div class="strain${have ? '' : ' locked'}${sel ? ' sel' : ''}" data-skin="${s.id}" role="button" tabindex="${have ? 0 : -1}">
       <canvas data-preview="${s.id}"></canvas>
       <div class="tag">${sel ? 'SELECTED' : have ? 'UNLOCKED' : 'LOCKED'}</div>
@@ -192,7 +192,8 @@ function fillStats() {
     if (hud[12] > 0) abil.push(['Hemorrhage Burst (Q)', `${fmtNum(hud[92])} dmg · range ${fmtNum(hud[93])} · ${f1(hud[94])}s`]);
     if (hud[13] > 0) abil.push(['Cytokine Dash (Space)', `${fmtNum(hud[95])} dmg · ${f1(hud[96])}s`]);
     if (hud[14] > 0) abil.push(['Clone Swarm (E)', `${hud[97]} × ${fmtNum(hud[98])} dmg · ${f1(hud[99])}s`]);
-    if (abil.length) html += section('Abilities', abil);
+    abil.unshift([`${skin().sig.nm} (C / right-click)`, `${skin().sig.ds} Every ${hud[102]}s.`]);
+    html += section('Abilities', abil);
     html += section('Destroyed this run', ENEMY_NAMES.map((n, i) => [n, fmtNum(hud[52 + i])]));
     const build = MUTATIONS.slice(0, 13).map((m, i) => [m, hud[58 + i]]).filter(([, r]) => r > 0);
     html += '<h3>Mutations</h3><div class="build">' + (build.length
@@ -425,6 +426,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => { keys.clear(); if (screen === 'game') setPaused(true); });
 cvs.addEventListener('mousemove', (e) => { mouseX = e.clientX; mouseY = e.clientY; });
 cvs.addEventListener('contextmenu', (e) => e.preventDefault());
+cvs.addEventListener('mousedown', (e) => { if (e.button === 2 && screen === 'game') sigPulse = true; });
 
 function axis() {
   let x = 0, y = 0;
@@ -435,7 +437,9 @@ function axis() {
   return [x, y];
 }
 function buttons() {
-  return (keys.has('q') ? 1 : 0) | (keys.has(' ') || keys.has('shift') ? 2 : 0) | (keys.has('e') ? 4 : 0);
+  const sig = keys.has('c') || sigPulse ? 16 : 0;
+  sigPulse = false;
+  return (keys.has('q') ? 1 : 0) | (keys.has(' ') || keys.has('shift') ? 2 : 0) | (keys.has('e') ? 4 : 0) | sig;
 }
 
 let lastPick = 0;
@@ -518,6 +522,12 @@ function updateHud(t) {
   $('boss').style.display = hud[21] > 0 ? 'block' : 'none';
   $('boss').querySelector('i').style.width = `${hud[21] * 100}%`;
   const maxCd = [Math.max(2.5, 9 - 1.2 * hud[12]), Math.max(1, 4 - 0.6 * hud[13]), Math.max(7, 18 - 2.2 * hud[14])];
+  const sigEl = $('abSig'), sig = skin().sig;
+  sigEl.querySelector('.icon').textContent = sig.ic;
+  sigEl.title = `${sig.nm}: ${sig.ds}`;
+  sigEl.classList.toggle('ready', hud[101] <= 0);
+  sigEl.classList.toggle('active', hud[104] > 0);
+  sigEl.querySelector('.cd').style.height = `${Math.min(1, hud[101] / Math.max(1, hud[102])) * 100}%`;
   for (let i = 0; i < 3; i++) {
     const el = $('ab' + i), lvl = hud[12 + i], cd = hud[9 + i];
     el.classList.toggle('locked', lvl === 0);
@@ -721,7 +731,7 @@ function drawPreview(canvas, s, t, locked) {
   c.clearRect(0, 0, w, w);
   const r = w * 0.23;
   if (locked) c.filter = 'brightness(0.12) saturate(0)';
-  drawSkin(c, s, w / 2, w / 2, r, t * 0.8, 0, 12, 0, false, t);
+  drawSkin(c, s, w / 2, w / 2, r, t * 0.8, 0, 12, 0, false, t, locked ? undefined : Math.sin(t * 0.7) * 0.9);
   c.filter = 'none';
   if (locked) {
     c.fillStyle = 'rgba(255,200,200,0.55)';
@@ -758,6 +768,7 @@ function render(t) {
   ctx.setTransform(dpr, 0, 0, dpr, (vw / 2 - cam.x + sx) * dpr, (vh / 2 - cam.y + sy) * dpr);
 
   const sk = skin(), spore = skinSpore(sk, t), glow = skinGlow(sk, t);
+  dtRender = Math.min(0.1, t - lastRender || 0); lastRender = t;
   const n = ex.game_draw(handle, drawPtr, DRAW_CAP);
   const d = new Float32Array(mem.buffer, drawPtr, n);
   const left = cam.x - vw / 2 - 80, right = cam.x + vw / 2 + 80;
@@ -769,7 +780,14 @@ function render(t) {
       if (k !== 13 && k !== 15) continue;
     }
     switch (k) {
-      case 1: drawSkin(ctx, sk, x, y, r, a, b, c, e, false, t); break;
+      case 1: {
+        // Turn smoothly toward the mouse.
+        const want = Math.atan2(mouseY - vh / 2 + cam.y - y, mouseX - vw / 2 + cam.x - x);
+        let diff = want - face; diff -= Math.round(diff / 6.283) * 6.283;
+        face += diff * Math.min(1, dtRender * 12);
+        drawSkin(ctx, sk, x, y, r, a, b, c, e, false, t, face);
+        break;
+      }
       case 2: drawRbc(x, y, r, a); break;
       case 3: drawEnemy(x, y, r, a, b, c, e); break;
       case 8: {
@@ -794,7 +812,7 @@ function render(t) {
       case 11: drawSkin(ctx, sk, x, y, r, a * 2, 0, 0, 0, true, t); break;
       case 12: drawSkin(ctx, sk, x, y, r, t * 5 + x, 0, 0, b < 1.5 && Math.floor(b * 10) % 2 ? 1 : 0, true, t); break;
       case 13: {
-        ctx.strokeStyle = PALETTE[c | 0] || '#fff';
+        ctx.strokeStyle = PALETTE[b | 0] || '#fff';
         ctx.globalAlpha = a;
         ctx.lineWidth = 2 + 6 * a;
         ctx.beginPath(); ctx.arc(x, y, r * (1.15 - a * 0.6), 0, 6.283); ctx.stroke();

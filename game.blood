@@ -74,6 +74,8 @@ pub const B_DASH: u32 = 2
 pub const B_SWARM: u32 = 4
 /// Toggles between auto-aim and aiming at the mouse.
 pub const B_AIM: u32 = 8
+/// The strain's signature ability.
+pub const B_SIG: u32 = 16
 
 pub const ORBIT_R: f32 = 70.0
 pub const CELL_TARGET: u64 = 70
@@ -254,6 +256,14 @@ pub struct Game {
     /// The highest boss level cleared without taking a hit.
     pub nohit_best: u32
     pub plasma: f32
+    // Signature ability: cooldown, how long the active effect has left, which strain's it is
+    // (Prismatic borrows another's), and where it was aimed.
+    pub sig_cd: f32
+    pub sig_t: f32
+    pub sig_kind: u32
+    pub sig_x: f32
+    pub sig_y: f32
+    pub n_sigs: u32
 }
 
 // ── small math helpers ────────────────────────────────────────────────────────────────────────
@@ -335,6 +345,7 @@ pub fn new_game(seed: u32, vw: f32, vh: f32, strain: u32, tier: u32, start_map: 
         kills_by: Vec.filled(ENEMY_KINDS, 0u32),
         map: std.num.max(1u32, start_map), start_map: std.num.max(1u32, start_map), map_kills: 0, level_t: 0.0,
         boss_level: false, boss_spawned: false, hurts_at_boss: 0, nohit_best: 0, plasma: 0.0,
+        sig_cd: 0.0, sig_t: 0.0, sig_kind: 0, sig_x: 0.0, sig_y: 0.0, n_sigs: 0,
     }
     apply_strain(mut g)
     recalc(mut g)
@@ -440,6 +451,7 @@ pub fn step(mut g: Game, dt0: f32, ax: f32, ay: f32, mx: f32, my: f32, buttons: 
     g.t += dt
     g.score += dt * fl(g.map) * g.score_mult
     update_player(mut g, dt, ax, ay, mx, my, pressed)
+    update_signature(mut g, dt, pressed)
     spawn(mut g, dt)
     update_cells(mut g, dt)
     update_enemies(mut g, dt)
@@ -603,7 +615,8 @@ pub fn fire(mut g: Game, dt: f32) {
         g.p.fire_cd = 0.05
         return
     }
-    g.p.fire_cd = 1.0 / p.fire_rate
+    let surge: f32 = if sig_active(g, ST_CLASSIC) { 1.6 } else { 1.0 }
+    g.p.fire_cd = 1.0 / (p.fire_rate * surge)
     g.n_shots += 1
     let base = std.f32.atan2(ty - p.y, tx - p.x)
     let spread: f32 = 0.16
@@ -746,6 +759,13 @@ pub fn update_enemies(mut g: Game, dt: f32) {
     let orbit_dmg = 32.0 * (p.dmg / 13.0)
     let dash_dmg = 40.0 * fl(p.dash_lv) * (p.dmg / 13.0)
     let ring = len2(g.vw, g.vh) * 0.55 + 60.0
+    let aura_dps = aura_dps_now(g)
+    let aura_r = aura_r_now(g)
+    let orbits = orbit_count(g)
+    let orbit_r = orbit_radius(g)
+    let orbit_mult: f32 = if sig_active(g, ST_PRION) { 2.0 } else { 1.0 }
+    let shell = sig_active(g, ST_GOLD)
+    let shell_dps = 80.0 * (p.dmg / 13.0)
     for e in mut g.enemies {
         // Stragglers left far behind re-enter on the far side, where the virus is heading.
         let fdx = p.x - e.x
@@ -828,22 +848,27 @@ pub fn update_enemies(mut g: Game, dt: f32) {
         e.flash = std.f32.max(0.0, e.flash - dt)
 
         // Toxic aura.
-        if p.aura_dmg > 0.0 && d < p.aura_r + e.r {
-            e.hp -= p.aura_dmg * dt
+        if aura_dps > 0.0 && d < aura_r + e.r {
+            e.hp -= aura_dps * dt
         }
         // Parasitic orbitals.
-        for i in 0..p.orbitals {
-            let a = p.orbit_angle + fl(i) * std.f32.TAU / fl(p.orbitals)
-            let ox = p.x + std.f32.cos(a) * ORBIT_R
-            let oy = p.y + std.f32.sin(a) * ORBIT_R
+        for i in 0..orbits {
+            let a = p.orbit_angle + fl(i) * std.f32.TAU / fl(orbits)
+            let ox = p.x + std.f32.cos(a) * orbit_r
+            let oy = p.y + std.f32.sin(a) * orbit_r
             if len2(e.x - ox, e.y - oy) < e.r + 9.0 {
-                e.hp -= orbit_dmg * dt * 4.0
+                e.hp -= orbit_dmg * orbit_mult * dt * 4.0
                 e.flash = 0.08
             }
         }
         // Touching the virus.
         if d < p.r + e.r {
-            if p.dash_t > 0.0 {
+            if shell {
+                e.hp -= shell_dps * dt
+                e.flash = 0.1
+                e.vx -= ux * 300.0 * dt * 10.0
+                e.vy -= uy * 300.0 * dt * 10.0
+            } else if p.dash_t > 0.0 {
                 e.hp -= dash_dmg
                 e.flash = 0.15
             } else {
@@ -1126,6 +1151,143 @@ pub fn update_fx(mut g: Game, dt: f32) {
         f.vy *= 0.92
     }
     g.fx.retain { f => f.life > 0.0 }
+}
+
+// ── signature abilities ───────────────────────────────────────────────────────────────────────
+
+/// Seconds between uses of each strain's signature.
+pub fn sig_cooldown(strain: u32) -> f32 {
+    if strain == ST_PHAGE { 9.0 }
+    else if strain == ST_FILO { 7.0 }
+    else if strain == ST_VOID { 16.0 }
+    else if strain == ST_GOLD { 18.0 }
+    else if strain == ST_PRISM { 12.0 }
+    else { 14.0 }
+}
+
+/// Whether a lasting signature effect of `kind` is running.
+pub fn sig_active(g: Game, kind: u32) -> bool {
+    g.sig_t > 0.0 && g.sig_kind == kind
+}
+
+/// Toxic aura damage per second right now (Pandemic makes a huge, potent one).
+pub fn aura_dps_now(g: Game) -> f32 {
+    if sig_active(g, ST_PLAGUE) { (g.p.aura_dmg + 20.0) * 2.5 * (g.p.dmg / 13.0) } else { g.p.aura_dmg }
+}
+
+pub fn aura_r_now(g: Game) -> f32 {
+    if sig_active(g, ST_PLAGUE) { std.f32.max(g.p.aura_r, 90.0) * 2.0 } else { g.p.aura_r }
+}
+
+/// Orbitals right now: Misfold gives at least three and swings them out wide.
+pub fn orbit_count(g: Game) -> u32 {
+    if sig_active(g, ST_PRION) { std.num.max(3u32, g.p.orbitals) } else { g.p.orbitals }
+}
+
+pub fn orbit_radius(g: Game) -> f32 {
+    if sig_active(g, ST_PRION) { ORBIT_R + 90.0 + 20.0 * std.f32.sin(g.t * 3.0) } else { ORBIT_R }
+}
+
+/// Fire the signature on its key, and run the lasting effects (the singularity's pull).
+pub fn update_signature(mut g: Game, dt: f32, pressed: u32) {
+    g.sig_cd = std.f32.max(0.0, g.sig_cd - dt)
+    g.sig_t = std.f32.max(0.0, g.sig_t - dt)
+    if (pressed & B_SIG) != 0 && g.sig_cd <= 0.0 && g.state == S_PLAY {
+        g.sig_cd = sig_cooldown(g.strain)
+        g.n_sigs += 1
+        // Prismatic Mutant borrows a random other strain's signature.
+        let kind = if g.strain == ST_PRISM { g.rng.below(7).to_u32() } else { g.strain }
+        signature(mut g, kind)
+    }
+    if sig_active(g, ST_VOID) {
+        let sx = g.sig_x
+        let sy = g.sig_y
+        let dps = 60.0 * (g.p.dmg / 13.0)
+        for e in mut g.enemies {
+            let dx = sx - e.x
+            let dy = sy - e.y
+            let d = std.f32.max(1.0, len2(dx, dy))
+            if d < 300.0 {
+                let pull: f32 = if is_boss(e.kind) { 120.0 } else { 520.0 }
+                e.vx += dx / d * pull * dt * 6.0
+                e.vy += dy / d * pull * dt * 6.0
+                e.hp -= dps * dt
+                e.flash = std.f32.max(e.flash, 0.05)
+            }
+        }
+    }
+}
+
+/// Unleash signature `kind` toward the mouse.
+pub fn signature(mut g: Game, kind: u32) {
+    let p = g.p
+    let ax = g.aim_x - p.x
+    let ay = g.aim_y - p.y
+    let al = std.f32.max(1.0, len2(ax, ay))
+    let ux = ax / al
+    let uy = ay / al
+    let scale = p.dmg / 13.0
+    g.sig_kind = kind
+    if kind == ST_CLASSIC {
+        // Blood Surge: heal a quarter and replicate much faster for a while.
+        g.sig_t = 5.0
+        g.p.hp = std.f32.min(p.max_hp, p.hp + p.max_hp * 0.25)
+        burst_fx(mut g, p.x, p.y, 40, 260.0, 0.0, 5.0)
+        ring_fx(mut g, p.x, p.y, 140.0, 0.5, 3.0)
+    } else if kind == ST_PHAGE {
+        // Injection Barrage: a fan of heavy piercing spores.
+        let base = std.f32.atan2(uy, ux)
+        for i in 0..14 {
+            let a = base + (fl(i.to_u32()) - 6.5) * 0.065
+            g.spores.push(Shot {
+                x: p.x, y: p.y, vx: std.f32.cos(a) * 640.0, vy: std.f32.sin(a) * 640.0,
+                r: 7.0, dmg: p.dmg * 2.5, life: 1.3, pierce: p.pierce + 3, last: 0,
+            })
+        }
+        g.shake = std.f32.max(g.shake, 6.0)
+    } else if kind == ST_PRION {
+        // Misfold: orbitals swing out wide and hit twice as hard.
+        g.sig_t = 6.0
+        ring_fx(mut g, p.x, p.y, ORBIT_R + 90.0, 0.5, 5.0)
+    } else if kind == ST_PLAGUE {
+        // Pandemic: the aura blooms to twice the size and turns far more toxic.
+        g.sig_t = 5.0
+        ring_fx(mut g, p.x, p.y, 220.0, 0.6, 5.0)
+    } else if kind == ST_FILO {
+        // Tendril Lash: a heavy cone strike toward the mouse that hurls cells back.
+        let dmg = 120.0 * scale
+        for e in mut g.enemies {
+            let dx = e.x - p.x
+            let dy = e.y - p.y
+            let d = std.f32.max(1.0, len2(dx, dy))
+            if d < 280.0 + e.r && (dx * ux + dy * uy) / d > 0.55 {
+                e.hp -= dmg
+                e.flash = 0.2
+                let push = 620.0 / std.f32.max(1.0, e.r / 14.0)
+                e.vx += dx / d * push
+                e.vy += dy / d * push
+            }
+        }
+        for i in 0..9 {
+            let a = std.f32.atan2(uy, ux) + (fl(i.to_u32()) - 4.0) * 0.12
+            ring_fx(mut g, p.x + std.f32.cos(a) * 150.0, p.y + std.f32.sin(a) * 150.0, 40.0, 0.3, 6.0)
+        }
+        g.shake = std.f32.max(g.shake, 8.0)
+    } else if kind == ST_VOID {
+        // Singularity: a vortex at the mouse (within reach) that pulls cells in and grinds them.
+        let reach = std.f32.min(al, 480.0)
+        g.sig_t = 3.5
+        g.sig_x = p.x + ux * reach
+        g.sig_y = p.y + uy * reach
+    } else if kind == ST_GOLD {
+        // Gilded Shell: untouchable for a moment; cells touching the shell burn and bounce off.
+        g.sig_t = 3.0
+        g.p.inv = std.f32.max(g.p.inv, 3.0)
+    } else {
+        // Hardened Capsid... Prismatic itself never lands here; fall back to a surge.
+        g.sig_kind = ST_CLASSIC
+        g.sig_t = 5.0
+    }
 }
 
 // ── leveling and mutations ────────────────────────────────────────────────────────────────────
@@ -1416,8 +1578,18 @@ pub fn draw(g: Game, mut out: [f32]) -> u64 {
     for c in g.cells {
         put(mut out, mut n, D_RBC, c.x, c.y, c.r, c.spin, 0.0, 0.0, 0.0)
     }
-    if p.aura_dmg > 0.0 {
-        put(mut out, mut n, D_AURA, p.x, p.y, p.aura_r, g.t, 0.0, 0.0, 0.0)
+    if aura_dps_now(g) > 0.0 {
+        put(mut out, mut n, D_AURA, p.x, p.y, aura_r_now(g), g.t, 0.0, 0.0, 0.0)
+    }
+    if sig_active(g, ST_VOID) {
+        // The singularity: rings collapsing into its centre.
+        for k in 0..4 {
+            let f = (g.t * 1.6 + fl(k.to_u32()) * 0.25) % 1.0
+            put(mut out, mut n, D_RING, g.sig_x, g.sig_y, 30.0 + 250.0 * (1.0 - f), 0.35 + 0.65 * f, 6.0, 0.0, 0.0)
+        }
+    }
+    if sig_active(g, ST_GOLD) {
+        put(mut out, mut n, D_RING, p.x, p.y, p.r * 1.8 + std.f32.sin(g.t * 12.0) * 3.0, 0.9, 5.0, 0.0, 0.0)
     }
     for f in g.fx {
         if f.ring {
@@ -1436,9 +1608,11 @@ pub fn draw(g: Game, mut out: [f32]) -> u64 {
     for m in g.minions {
         put(mut out, mut n, D_MINION, m.x, m.y, m.r, std.f32.atan2(m.vy, m.vx), m.life, 0.0, 0.0)
     }
-    for i in 0..p.orbitals {
-        let a = p.orbit_angle + fl(i) * std.f32.TAU / fl(p.orbitals)
-        put(mut out, mut n, D_ORBITAL, p.x + std.f32.cos(a) * ORBIT_R, p.y + std.f32.sin(a) * ORBIT_R, 8.0, a, 0.0, 0.0, 0.0)
+    let orbits = orbit_count(g)
+    let orbit_r = orbit_radius(g)
+    for i in 0..orbits {
+        let a = p.orbit_angle + fl(i) * std.f32.TAU / fl(orbits)
+        put(mut out, mut n, D_ORBITAL, p.x + std.f32.cos(a) * orbit_r, p.y + std.f32.sin(a) * orbit_r, 8.0, a, 0.0, 0.0, 0.0)
     }
     if g.state != S_DEAD {
         let dashing: f32 = if p.dash_t > 0.0 { 1.0 } else { 0.0 }
@@ -1452,7 +1626,7 @@ pub fn draw(g: Game, mut out: [f32]) -> u64 {
     n
 }
 
-pub const HUD_LEN: u64 = 101
+pub const HUD_LEN: u64 = 105
 
 /// HUD values for the browser overlay.
 pub fn hud(g: Game, mut out: [f32]) -> u64 {
@@ -1551,5 +1725,9 @@ pub fn hud(g: Game, mut out: [f32]) -> u64 {
     out[98] = 22.0 + 8.0 * fl(p.swarm_lv)
     out[99] = std.f32.max(7.0, 18.0 - 2.2 * fl(p.swarm_lv))
     out[100] = p.dmg * fl(p.shots) * p.fire_rate
+    out[101] = g.sig_cd
+    out[102] = sig_cooldown(g.strain)
+    out[103] = fl(g.n_sigs)
+    out[104] = g.sig_t
     HUD_LEN
 }
