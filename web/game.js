@@ -137,7 +137,7 @@ function fillStrains() {
       ? `<div class="sig">${s.sig.ic} <b>${esc(s.sig.nm)}</b>: ${esc(s.sig.ds)}</div><div class="how">${esc(s.perk)}</div><div class="tier">Level ${tier + 1}: ${tierText(tier)}</div>` +
         `<button class="btn up" data-up="${s.id}" ${canUpgrade(s) ? '' : 'disabled'}>` +
         `${tier < levelCap() - 1 ? `Level up · 🩸 ${fmtNum(levelCost(tier))}` : 'Max level · unlock a strain to raise it'}</button>`
-      : `<div class="sig">${s.sig.ic} <b>${esc(s.sig.nm)}</b>: ${esc(s.sig.ds)}</div><div class="how">Goal: ${esc(s.how)}</div>`;
+      : `<div class="sig">❔ <b>Signature ability</b>: unlock to discover</div><div class="how">Goal: ${esc(s.how)}</div>`;
     return `<div class="strain${have ? '' : ' locked'}${sel ? ' sel' : ''}" data-skin="${s.id}" role="button" tabindex="${have ? 0 : -1}">
       <canvas data-preview="${s.id}"></canvas>
       <div class="tag">${sel ? 'SELECTED' : have ? 'UNLOCKED' : 'LOCKED'}</div>
