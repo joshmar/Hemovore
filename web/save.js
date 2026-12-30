@@ -12,6 +12,8 @@ const Save = (() => {
     unlocked: ['classic'],
     levels: {}, // strain id -> levels bought
     plasma: 0,
+    bestMap: 1,
+    startMap: 1,
     scores: [], // { score, time, level, kills, skin, date }
     stats: { runs: 0, kills: 0, eaten: 0, time: 0, bossKills: 0, bestTime: 0, bestLevel: 0, bestScore: 0, bestBosses: 0,
       killsBy: [0, 0, 0, 0, 0, 0], mutations: Array(13).fill(0), strainRuns: {} },
@@ -62,13 +64,14 @@ const Save = (() => {
     (run.killsBy || []).forEach((n, i) => { s.killsBy[i] = (s.killsBy[i] || 0) + n; });
     (run.ranks || []).forEach((n, i) => { s.mutations[i] = (s.mutations[i] || 0) + n; });
     s.strainRuns[data.skin] = (s.strainRuns[data.skin] || 0) + 1;
-    const entry = { score: Math.round(run.score), time: run.time, level: run.level, kills: run.kills,
+    const entry = { score: Math.round(run.score), time: run.time, level: run.level, kills: run.kills, map: run.map,
       skin: data.skin, date: new Date().toLocaleDateString() };
     data.scores.push(entry);
     data.scores.sort((a, b) => b.score - a.score);
     data.scores = data.scores.slice(0, MAX_SCORES);
-    const plasma = plasmaFor(run);
+    const plasma = Math.round(run.plasma || 0);
     data.plasma += plasma;
+    data.bestMap = Math.max(data.bestMap, run.map || 1);
     write();
     return { rank: data.scores.indexOf(entry) + 1, best: run.score > prevBest, plasma };
   }

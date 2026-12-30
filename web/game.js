@@ -26,7 +26,7 @@ const ENEMY_NAMES = ['Neutrophils', 'T-cells', 'Macrophages', 'B-cells', 'Natura
 
 const PALETTE = ['#e0182a', '#f4e6ff', '#ff6a3a', '#7dff4f', '#c4ff6a', '#ffd84a'];
 const DRAW_CAP = 8 * 8192;
-const HUD_LEN = 73;
+const HUD_LEN = 101;
 // HUD slots holding running event totals, and the sound each one plays when it goes up.
 const EVENTS = [[29, 'shoot'], [30, 'hit'], [31, 'pickup'], [32, 'hurt'], [33, 'burst'], [34, 'dash'],
   [35, 'swarm'], [36, 'boss'], [37, 'wave'], [38, 'eat'], [39, 'kill'], [5, 'levelup']];
@@ -112,29 +112,36 @@ const fmtNum = (n) => Math.round(n).toLocaleString();
 function fillMenu() {
   const st = Save.data.stats;
   $('menuBest').innerHTML = st.runs
-    ? `Best score <b>${fmtNum(st.bestScore)}</b> · longest run <b>${fmtTime(st.bestTime)}</b>`
+    ? `Best map level <b>${Save.data.bestMap}</b> · best score <b>${fmtNum(st.bestScore)}</b>`
     : 'No infections yet.';
   $('menuSkin').textContent = skin().name;
   $('menuUnlocked').textContent = `Level ${strainTier(skin()) + 1} · ${Save.data.unlocked.length} of ${SKINS.length} strains · 🩸 ${fmtNum(Save.data.plasma)} plasma`;
+  const cps = checkpoints(Save.data.bestMap);
+  if (!cps.includes(Save.data.startMap)) Save.data.startMap = 1;
+  $('startRow').style.display = cps.length > 1 ? '' : 'none';
+  $('startPick').innerHTML = cps.map((m) => `<button class="btn${m === Save.data.startMap ? ' on' : ''}" data-start="${m}">${m}</button>`).join('');
+  $('startPick').querySelectorAll('[data-start]').forEach((b) => {
+    b.onclick = () => { Save.data.startMap = +b.dataset.start; Save.write(); Sound.play('click'); fillMenu(); };
+  });
 }
 
 function fillStrains() {
-  $('mutagen').innerHTML = `🩸 Plasma: <b>${fmtNum(Save.data.plasma)}</b> · earned from every run. ` +
-    'Level strains with it; each new strain you unlock raises every strain\'s level cap.';
+  $('mutagen').innerHTML = `🩸 Plasma: <b>${fmtNum(Save.data.plasma)}</b> · earned by clearing map levels. ` +
+    `Strains can reach level ${levelCap()}; each new strain you unlock raises that by 10.`;
   $('strainGrid').innerHTML = SKINS.map((s) => {
     const have = Save.data.unlocked.includes(s.id);
     const sel = Save.data.skin === s.id;
-    const next = !have && nextStrain() === s;
+    const next = !have;
     const tier = strainTier(s);
     const info = have
       ? `<div class="how">${esc(s.perk)}</div><div class="tier">Level ${tier + 1}: ${tierText(tier)}</div>` +
         `<button class="btn up" data-up="${s.id}" ${canUpgrade(s) ? '' : 'disabled'}>` +
-        `${tier < bestTier() ? `Level up · 🩸 ${fmtNum(levelCost(strainLevel(s)))}` : 'Max level · unlock a strain to raise it'}</button>`
-      : `<div class="how">${next ? `Goal: ${esc(s.how)}` : 'Unlock the strains before it first.'}</div>`;
+        `${tier < levelCap() - 1 ? `Level up · 🩸 ${fmtNum(levelCost(tier))}` : 'Max level · unlock a strain to raise it'}</button>`
+      : `<div class="how">Goal: ${esc(s.how)}</div>`;
     return `<div class="strain${have ? '' : ' locked'}${sel ? ' sel' : ''}" data-skin="${s.id}" role="button" tabindex="${have ? 0 : -1}">
       <canvas data-preview="${s.id}"></canvas>
-      <div class="tag">${sel ? 'SELECTED' : have ? 'UNLOCKED' : next ? 'NEXT' : 'LOCKED'}</div>
-      <div class="nm">${have || next ? esc(s.name) : '???'}</div>${info}</div>`;
+      <div class="tag">${sel ? 'SELECTED' : have ? 'UNLOCKED' : 'LOCKED'}</div>
+      <div class="nm">${esc(s.name)}</div>${info}</div>`;
   }).join('');
   $('strainGrid').querySelectorAll('.strain').forEach((el) => {
     const pick = () => {
@@ -155,9 +162,9 @@ function fillStrains() {
 function fillScores() {
   const list = Save.data.scores;
   $('scoreRows').innerHTML = list.length
-    ? list.map((r, i) => `<tr><td>${i + 1}</td><td>${fmtNum(r.score)}</td><td>${fmtTime(r.time)}</td><td>${r.level}</td>` +
+    ? list.map((r, i) => `<tr><td>${i + 1}</td><td>${fmtNum(r.score)}</td><td>${r.map ?? '–'}</td><td>${fmtTime(r.time)}</td><td>${r.level}</td>` +
       `<td>${fmtNum(r.kills)}</td><td>${esc(SKIN_BY_ID[r.skin]?.name || r.skin)}</td><td>${esc(r.date)}</td></tr>`).join('')
-    : '<tr><td colspan="7" class="empty">No runs yet. Go infect something.</td></tr>';
+    : '<tr><td colspan="8" class="empty">No runs yet. Go infect something.</td></tr>';
   const st = Save.data.stats;
   $('lifetime').innerHTML = [
     ['Runs', fmtNum(st.runs)], ['Immune cells destroyed', fmtNum(st.kills)], ['Red cells eaten', fmtNum(st.eaten)],
@@ -172,15 +179,27 @@ function fillStats() {
   let html = '';
   if (run) {
     readHud();
-    html += section('This run', [['Time', fmtTime(hud[6])], ['Level', hud[5]], ['Score', fmtNum(hud[40])],
-      ['Cells eaten', fmtNum(hud[8])], ['Bosses defeated', hud[41]], ['Immune alert', hud[20].toFixed(1)], ['Immune armor', hud[72].toFixed(0)], ['Strain level', hud[71] + 1]]);
+    const f1 = (x) => (Math.round(x * 10) / 10).toLocaleString(), pct = (x) => `${Math.round(x * 100)}%`;
+    html += section('This run', [['Map level', hud[20]], ['Character level', hud[5]], ['Strain level', hud[71] + 1],
+      ['Time', fmtTime(hud[6])], ['Score', fmtNum(hud[40])], ['Plasma earned', fmtNum(hud[74])], ['Bosses defeated', hud[41]]]);
+    html += section('Attack', [['Damage per spore', f1(hud[77])], ['Spores per volley', hud[78]], ['Volleys per second', f1(hud[79])],
+      ['Spore damage per second', fmtNum(hud[100])], ['Pierces', hud[80]]]);
+    html += section('Body', [['Max health', fmtNum(hud[82])], ['Armour', f1(hud[83])], ['Regeneration', `${f1(hud[84])}/s`],
+      ['Heal per kill', f1(hud[85])], ['Swim speed', fmtNum(hud[81])], ['Blood from meals', pct(hud[86])], ['Pickup range', fmtNum(hud[87])]]);
+    const abil = [];
+    if (hud[88] > 0) abil.push(['Toxic Aura', `${fmtNum(hud[88])} dps · range ${fmtNum(hud[89])}`]);
+    if (hud[90] > 0) abil.push(['Orbitals', `${hud[90]} × ${fmtNum(hud[91])} dps`]);
+    if (hud[12] > 0) abil.push(['Hemorrhage Burst (Q)', `${fmtNum(hud[92])} dmg · range ${fmtNum(hud[93])} · ${f1(hud[94])}s`]);
+    if (hud[13] > 0) abil.push(['Cytokine Dash (Space)', `${fmtNum(hud[95])} dmg · ${f1(hud[96])}s`]);
+    if (hud[14] > 0) abil.push(['Clone Swarm (E)', `${hud[97]} × ${fmtNum(hud[98])} dmg · ${f1(hud[99])}s`]);
+    if (abil.length) html += section('Abilities', abil);
     html += section('Destroyed this run', ENEMY_NAMES.map((n, i) => [n, fmtNum(hud[52 + i])]));
     const build = MUTATIONS.slice(0, 13).map((m, i) => [m, hud[58 + i]]).filter(([, r]) => r > 0);
     html += '<h3>Mutations</h3><div class="build">' + (build.length
       ? build.map(([m, r]) => `<span>${m.ic} ${esc(m.nm)} <b>${r}</b></span>`).join('')
       : '<span>None yet.</span>') + '</div>';
   }
-  html += section('Lifetime', [['Runs', fmtNum(st.runs)], ['Time infected', fmtTime(st.time)], ['Best score', fmtNum(st.bestScore)],
+  html += section('Lifetime', [['Best map level', Save.data.bestMap], ['Runs', fmtNum(st.runs)], ['Time infected', fmtTime(st.time)], ['Best score', fmtNum(st.bestScore)],
     ['Longest run', fmtTime(st.bestTime)], ['Highest level', st.bestLevel], ['Red cells eaten', fmtNum(st.eaten)],
     ['Immune cells destroyed', fmtNum(st.kills)], ['Bosses defeated', fmtNum(st.bossKills)], ['Most bosses in a run', st.bestBosses || 0]]);
   html += section('Destroyed, all time', ENEMY_NAMES.map((n, i) => [n, fmtNum(st.killsBy[i] || 0)]));
@@ -261,7 +280,8 @@ function setAimPref(mode) {
 
 function newGame() {
   if (handle) ex.game_free(handle);
-  handle = ex.game_new((Math.random() * 0xffffffff) >>> 0, vw, vh, SKINS.indexOf(skin()), strainTier(skin()));
+  const start = checkpoints(Save.data.bestMap).includes(Save.data.startMap) ? Save.data.startMap : 1;
+  handle = ex.game_new((Math.random() * 0xffffffff) >>> 0, vw, vh, SKINS.indexOf(skin()), strainTier(skin()), start);
   hud = new Float32Array(HUD_LEN);
   lastState = -1; paused = false; prevEv = null;
   runRecorded = false; runUnlocks = [];
@@ -274,37 +294,28 @@ function newGame() {
 }
 
 function progress() {
-  return { time: hud[6], level: hud[5], score: hud[40], bosses: hud[41] };
+  return { time: hud[6], level: hud[5], score: hud[40], bosses: hud[41], map: hud[20], flawless: hud[75], plasma: hud[74] };
 }
 
-/** The next strain to unlock, in order, or null once they all are. */
-function nextStrain() {
-  return SKINS.find((s) => !Save.data.unlocked.includes(s.id)) || null;
-}
-
-/** Index of the newest unlocked strain: the highest tier any strain can be upgraded to. */
-function bestTier() {
-  return Math.max(...Save.data.unlocked.map((id) => SKINS.findIndex((s) => s.id === id)));
-}
 function strainLevel(s) { return Save.data.levels[s.id] || 0; }
-function strainTier(s) { return SKINS.indexOf(s) + strainLevel(s); }
+/** A strain's power tier: its starting level plus the levels bought, within the level cap. */
+function strainTier(s) { return Math.min(baseTier(SKINS.indexOf(s)) + strainLevel(s), levelCap() - 1); }
 function canUpgrade(s) {
-  return Save.data.unlocked.includes(s.id) && strainTier(s) < bestTier() && Save.data.plasma >= levelCost(strainLevel(s));
+  return Save.data.unlocked.includes(s.id) && strainTier(s) < levelCap() - 1 && Save.data.plasma >= levelCost(strainTier(s));
 }
 function upgradeStrain(s) {
   if (!canUpgrade(s)) return;
-  Save.data.plasma -= levelCost(strainLevel(s));
+  Save.data.plasma -= levelCost(strainTier(s));
   Save.data.levels[s.id] = strainLevel(s) + 1;
   Save.write();
   Sound.play('levelup');
   fillStrains();
 }
 
-/** Unlocks, in order, every strain whose goal this run has met. */
+/** Unlocks every strain whose goal this run has met. */
 function checkUnlocks(p) {
-  for (;;) {
-    const s = nextStrain();
-    if (!s || !s.test(p) || !Save.unlock(s.id)) return;
+  for (const s of SKINS) {
+    if (Save.data.unlocked.includes(s.id) || !s.test(p) || !Save.unlock(s.id)) continue;
     runUnlocks.push(s.name);
     toast(`New strain unlocked: ${s.name}`);
     Sound.play('levelup');
@@ -325,7 +336,7 @@ function finishRun() {
   readHud();
   checkUnlocks(progress());
   return Save.recordRun({ score: hud[40], time: hud[6], level: hud[5], kills: hud[7], eaten: hud[8], bossKills: hud[41],
-    killsBy: Array.from(hud.slice(52, 58)), ranks: Array.from(hud.slice(58, 71)) });
+    killsBy: Array.from(hud.slice(52, 58)), ranks: Array.from(hud.slice(58, 71)), map: hud[20], plasma: hud[74] });
 }
 
 function quitToMenu() {
@@ -342,7 +353,7 @@ function showDeath() {
   $('finalScore').textContent = fmtNum(hud[40]);
   $('finalBadge').textContent = result.best ? 'New high score!' : result.rank ? `#${result.rank} on your high scores` : '';
   $('final').innerHTML = [
-    ['Survived', fmtTime(hud[6])], ['Level', hud[5]], ['Kills', fmtNum(hud[7])], ['Cells eaten', fmtNum(hud[8])],
+    ['Map level', hud[20]], ['Survived', fmtTime(hud[6])], ['Level', hud[5]], ['Kills', fmtNum(hud[7])],
   ].map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('');
   $('finalUnlocks').textContent = [result.plasma ? `+${fmtNum(result.plasma)} plasma 🩸` : '',
     runUnlocks.length ? `Strains unlocked: ${runUnlocks.join(', ')}` : ''].filter(Boolean).join(' · ');
@@ -493,8 +504,8 @@ function updateHud(t) {
   $('time').textContent = fmtTime(time);
   $('score').textContent = fmtNum(hud[40]);
   $('kills').textContent = fmtNum(kills);
-  $('threat').textContent = hud[20].toFixed(1);
-  $('armor').textContent = Math.round(hud[72]);
+  $('mapLv').textContent = hud[20];
+  $('quota').textContent = hud[73] ? `${hud[72]} / ${hud[73]} kills` : 'BOSS LEVEL';
   const manual = hud[28] === 1;
   $('aimBtn').firstChild.textContent = manual ? 'Aim: Manual' : 'Aim: Auto';
   $('aimBtn').classList.toggle('manual', manual);
