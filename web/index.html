@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hemovore</title>
-<meta name="claude:search" content="Hemovore is a top-down survival action game where you play a virus swimming through a dark red bloodstream. You eat red blood cells and blood drops to grow, pick mutations on level-up, and fight waves of white blood cells, T-cells, macrophages, B-cells that shoot antibodies, and a Natural Killer boss. It has a main menu, saved high scores, volume settings and unlockable virus skins, and plays like a roguelite or bullet-heaven survivor game.">
+<meta name="claude:search" content="Hemovore is a top-down survival action game where you play a virus swimming through a dark red bloodstream. You eat red blood cells and blood drops to grow, pick mutations on level-up, and fight waves of white blood cells, T-cells, macrophages, B-cells that shoot antibodies, Natural Killer and eosinophil bosses, and encirclement waves. It has a main menu, saved high scores, a stats screen, volume settings, mutation rarity grades and unlockable virus strains with their own perks, and plays like a roguelite or bullet-heaven survivor game.">
 <style>
   :root {
     --ink: #ffe9e6;
@@ -87,6 +87,11 @@
   .strain canvas { width: 100%; aspect-ratio: 1; display: block; }
   .strain .nm { font-weight: 700; margin-top: 6px; }
   .strain .how { font-size: 12.5px; color: var(--dim); line-height: 1.4; margin-top: 3px; }
+  .strain .tier { font-size: 11.5px; color: #ffcf6a; margin-top: 4px; }
+  .strain .up { margin-top: 8px; min-height: 30px; padding: 4px 10px; font-size: 12px; width: 100%; }
+  .strain .up[disabled] { opacity: .45; cursor: default; }
+  .mutagen { font-size: 13px; margin-top: -4px; }
+  .mutagen b { color: #ffcf6a; }
   .strain .tag { font-size: 11px; font-weight: 700; color: var(--toxic); }
   .strain.locked .tag { color: var(--dim); }
 
@@ -98,6 +103,12 @@
   tr.me td { color: var(--toxic); }
   .scroll { overflow-x: auto; margin: 16px 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; padding: 6px 8px; }
   .empty { color: var(--dim); padding: 24px; }
+  .statsbody { max-height: min(62vh, 640px); overflow-y: auto; text-align: left; margin: 10px 0 18px; padding: 4px 14px; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; }
+  .statsbody h3 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--toxic); margin: 16px 0 8px; }
+  .statsbody .lifetime { margin: 0 0 6px; }
+  .build { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  .build span { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--edge); color: var(--dim); }
+  .build b { color: var(--ink); margin-left: 4px; }
   .lifetime { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 8px 0 22px; }
   .lifetime div, .final div { font-size: 12px; color: var(--dim); }
   .lifetime b, .final b { display: block; font-size: 22px; color: var(--ink); }
@@ -126,6 +137,17 @@
   .card .nm { font-weight: 700; font-size: 18px; margin: 8px 0 4px; }
   .card .tag { font-size: 11px; letter-spacing: .14em; color: var(--toxic); font-weight: 700; }
   .card .ds { font-size: 13.5px; color: var(--dim); line-height: 1.45; margin-top: 6px; }
+  .card .grade { font-size: 11px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin-top: 6px; }
+  .card .rk { font-size: 12.5px; font-weight: 600; color: var(--ink); opacity: .85; }
+  .card .rk span { color: var(--dim); font-weight: 400; }
+  .card.g-rare { border-color: rgba(79,182,255,.55); box-shadow: 0 0 22px rgba(79,182,255,.14); }
+  .card.g-rare .grade { color: #6cc4ff; }
+  .card.g-epic { border-color: rgba(196,107,255,.65); box-shadow: 0 0 26px rgba(196,107,255,.2); }
+  .card.g-epic .grade { color: #d08cff; }
+  .card.g-legendary { border-color: rgba(255,176,46,.8); box-shadow: 0 0 34px rgba(255,176,46,.3); background: linear-gradient(180deg, rgba(80,40,6,.95), rgba(30,10,2,.95)); }
+  .card.g-legendary .grade { color: #ffc24a; }
+  .btn.random { margin-top: 22px; padding: 8px 18px; min-height: 40px; font-size: 14px; }
+  .hint { font-size: 12.5px; margin-top: 8px; min-height: 1em; }
   .card .k { float: right; font: 700 12px ui-monospace, monospace; color: var(--dim); border: 1px solid var(--edge); border-radius: 5px; padding: 1px 6px; }
 
   .pausebox { display: flex; flex-direction: column; gap: 10px; align-items: center; }
@@ -151,9 +173,10 @@
       <span>Score <b id="score">0</b></span>
       <span>Kills <b id="kills">0</b></span>
       <span>Immune alert <b id="threat">1.0</b></span>
+      <span title="Damage immune cells shrug off from every hit">Immune armor <b id="armor">0</b></span>
     </div>
   </div>
-  <div id="boss"><small>NATURAL KILLER CELL</small><div class="bar"><i></i></div></div>
+  <div id="boss"><small>BOSS</small><div class="bar"><i></i></div></div>
   <div id="toast"></div>
   <div class="corner">
     <button id="pauseBtn" title="Pause (Esc)">Pause<kbd>Esc</kbd></button>
@@ -174,6 +197,7 @@
       <button class="btn go" id="playBtn">Play</button>
       <button class="btn" data-go="strains">Strains</button>
       <button class="btn" data-go="scores">High scores</button>
+      <button class="btn" data-go="stats">Stats</button>
       <button class="btn" data-go="settings">Settings</button>
       <button class="btn" data-go="howto">How to play</button>
       <div class="best" id="menuBest"></div>
@@ -189,7 +213,8 @@
 <div class="overlay" id="strains">
   <div class="box">
     <h2>Strains</h2>
-    <p class="sub">Unlock new looks for your virus by surviving, scoring and spreading. Click one to infect with it.</p>
+    <p class="sub">Each strain has its own perk and grows stronger as you level it. Unlock new strains by reaching their goal in a run. Click a strain to infect with it.</p>
+    <p class="sub mutagen" id="mutagen"></p>
     <div class="grid" id="strainGrid"></div>
     <button class="btn" data-back>Back</button>
   </div>
@@ -200,6 +225,14 @@
     <h2>High scores</h2>
     <div class="scroll"><table><thead><tr><th>#</th><th>Score</th><th>Time</th><th>Level</th><th>Kills</th><th>Strain</th><th>Date</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
     <div class="lifetime" id="lifetime"></div>
+    <button class="btn" data-back>Back</button>
+  </div>
+</div>
+
+<div class="overlay" id="stats">
+  <div class="box">
+    <h2>Stats</h2>
+    <div class="statsbody" id="statsBody"></div>
     <button class="btn" data-back>Back</button>
   </div>
 </div>
@@ -241,14 +274,14 @@
       <span>Auto aim</span><span>Spores fire at the nearest immune cell</span>
       <span><kbd>F</kbd> / right-click</span><span>Switch to manual aim: spores fire at your mouse</span>
       <span>Red cells and blood drops</span><span>Eat them to grow, score and level up</span>
-      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><span>Pick a mutation when you level up</span>
+      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / <kbd>R</kbd></span><span>Pick a mutation (R: random). Hold to keep picking</span>
       <span><kbd>Q</kbd></span><span>Hemorrhage Burst, once you've mutated it</span>
       <span><kbd>Space</kbd></span><span>Cytokine Dash, toward the mouse when standing still</span>
       <span><kbd>E</kbd></span><span>Clone Swarm</span>
       <span><kbd>Esc</kbd> / <kbd>P</kbd></span><span>Pause menu, with settings</span>
       <span><kbd>M</kbd> / <kbd>N</kbd></span><span>Mute music / sound effects</span>
     </div>
-    <p class="sub">Every 40 seconds the immune system closes a ring around you. Every 2½ minutes a Natural Killer cell hunts you down.</p>
+    <p class="sub">Mutations come in Common, Rare, Epic and Legendary grades; better grades give more ranks at once, up to each mutation's cap. Every 40 seconds the immune system closes a ring of mixed cells around you, every 2½ minutes a boss hunts you down, and every 10 levels a pack of bosses arrives at once.</p>
     <button class="btn" data-back>Back</button>
   </div>
 </div>
@@ -258,6 +291,7 @@
     <h2>Paused</h2>
     <p class="sub" id="pauseInfo"></p>
     <button class="btn go" id="resumeBtn">Resume</button>
+    <button class="btn" data-go="stats">Stats</button>
     <button class="btn" data-go="settings">Settings</button>
     <button class="btn" data-go="howto">How to play</button>
     <button class="btn" id="quitBtn">Quit to main menu</button>
@@ -269,6 +303,8 @@
     <h2>Mutation</h2>
     <p class="sub" id="lvsub">Your genome destabilises. Choose an adaptation.</p>
     <div class="cards" id="cards"></div>
+    <button class="btn random" id="randomBtn">Choose random <kbd>R</kbd></button>
+    <p class="sub hint" id="randomHint"></p>
   </div>
 </div>
 

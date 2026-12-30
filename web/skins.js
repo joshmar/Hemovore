@@ -1,26 +1,54 @@
-// Hemovore strains: unlockable looks for the virus. Purely cosmetic: they change how the virus,
-// its spores, orbitals and clones are drawn, never how the game plays.
+// Hemovore strains: unlockable viruses. Each has its own look, a signature perk and a power tier
+// (applied by the Blood game). A strain's tier is its place in the ladder plus the levels bought
+// for it with plasma, earned from every run; tier raises damage, mutation caps and grade odds.
+// The immune system adapts over time, so each tier has a ceiling: the goal that unlocks the next
+// strain sits just past what the tier below can reach. A strain can be levelled up to the newest
+// unlocked strain's tier, so every unlock raises the level cap of all the older strains.
 'use strict';
 
-// `p` is progress: run* values come from the current run, total* and bossKills include it.
+/** Plasma a run earns. */
+function plasmaFor(run) {
+  return Math.floor(run.score / 400 + run.time / 30 + run.bossKills * 15);
+}
+/** Plasma for a strain's next level. */
+function levelCost(level) { return 80 + 60 * level; }
+// `p` is this run's progress: time, level, score, bosses. Goals are survival times, each placed
+// just past what the strain before it can reach (measured with tools/balance_bot.mjs).
 const SKINS = [
   { id: 'classic', name: 'Hemovore', how: 'Your original strain.',
+    perk: 'Balanced. No signature perk.',
     glow: '125,255,79', spore: '#c8ff8a', test: () => true },
-  { id: 'phage', name: 'Crimson Phage', how: 'Survive 3 minutes in one run.',
-    glow: '255,70,90', spore: '#ff8a9a', test: (p) => p.runTime >= 180 },
-  { id: 'prion', name: 'Prion Coil', how: 'Reach level 10 in one run.',
-    glow: '190,110,255', spore: '#d9b0ff', test: (p) => p.runLevel >= 10 },
-  { id: 'plague', name: 'Plague Bloom', how: 'Eat 500 red blood cells in total.',
-    glow: '255,214,74', spore: '#ffe680', test: (p) => p.totalEaten >= 500 },
-  { id: 'filo', name: 'Filament', how: 'Destroy 1,000 immune cells in total.',
-    glow: '90,210,255', spore: '#a8ecff', test: (p) => p.totalKills >= 1000 },
-  { id: 'void', name: 'Void Strain', how: 'Defeat a Natural Killer cell.',
-    glow: '60,240,255', spore: '#7ff6ff', test: (p) => p.bossKills >= 1 },
-  { id: 'gold', name: 'Gilded Capsid', how: 'Score 15,000 points in one run.',
-    glow: '255,200,60', spore: '#ffe9a0', test: (p) => p.runScore >= 15000 },
-  { id: 'prism', name: 'Prismatic Mutant', how: 'Survive 10 minutes in one run.',
-    glow: '255,255,255', spore: '#ffffff', test: (p) => p.runTime >= 600 },
+  { id: 'phage', name: 'Crimson Phage', how: 'Survive 4 minutes in one run.',
+    perk: 'Starts with Spore Volley.',
+    glow: '255,70,90', spore: '#ff8a9a', test: (p) => p.time >= 240 },
+  { id: 'prion', name: 'Prion Coil', how: 'Survive 8 minutes in one run.',
+    perk: 'Starts with 2 Orbitals and can grow 2 more than any other strain.',
+    glow: '190,110,255', spore: '#d9b0ff', test: (p) => p.time >= 480 },
+  { id: 'plague', name: 'Plague Bloom', how: 'Survive 11 minutes in one run.',
+    perk: 'Starts with Toxic Aura rank 2. Red cells heal twice as much.',
+    glow: '255,214,74', spore: '#ffe680', test: (p) => p.time >= 660 },
+  { id: 'filo', name: 'Filament', how: 'Survive 13 minutes in one run.',
+    perk: 'Starts with Cytokine Dash and Flagella 2.',
+    glow: '90,210,255', spore: '#a8ecff', test: (p) => p.time >= 780 },
+  { id: 'void', name: 'Void Strain', how: 'Survive 15 minutes in one run.',
+    perk: 'Starts with Hemorrhage Burst 2 and Piercing.',
+    glow: '60,240,255', spore: '#7ff6ff', test: (p) => p.time >= 900 },
+  { id: 'gold', name: 'Gilded Capsid', how: 'Survive 18 minutes in one run.',
+    perk: 'Starts with Hardened Capsid 2. +25% score.',
+    glow: '255,200,60', spore: '#ffe9a0', test: (p) => p.time >= 1080 },
+  { id: 'prism', name: 'Prismatic Mutant', how: 'Survive 22 minutes in one run.',
+    perk: 'Starts with Virulence, Rapid Replication, Volley and Clone Swarm.',
+    glow: '255,255,255', spore: '#ffffff', test: (p) => p.time >= 1320 },
 ];
+/** What a power tier gives, for the strain cards (mirrors `recalc` and `roll_grade` in Blood). */
+function tierText(tier) {
+  if (!tier) return 'Base stats';
+  const parts = [`Damage +${tier * 50}%`, `health +${tier * 12}%`, `fire rate +${tier * 6}%`, `speed +${tier * 3}%`];
+  if (tier >= 2) parts.push(`mutation caps +${Math.floor(tier / 2)}`);
+  parts.push(tier >= 5 ? 'Legendary grades' : 'better grades');
+  return parts.join(' · ');
+}
+
 const SKIN_BY_ID = Object.fromEntries(SKINS.map((s) => [s.id, s]));
 
 function skinSpore(skin, t) {

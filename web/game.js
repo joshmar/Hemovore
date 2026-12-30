@@ -2,29 +2,35 @@
 // input, draws the draw list Blood writes, and runs the menus, HUD, saves and unlocks.
 'use strict';
 
+// Per-rank effects; mutations stack additively and stop at a cap (shown on each card).
 const MUTATIONS = [
-  { ic: '🎯', nm: 'Spore Volley', tag: 'ATTACK', ds: 'Fire one more spore with every volley.' },
-  { ic: '🔁', nm: 'Rapid Replication', tag: 'ATTACK', ds: 'Replicate 22% faster: more volleys per second.' },
-  { ic: '☣️', nm: 'Toxic Aura', tag: 'PASSIVE', ds: 'Leak toxins that eat away immune cells near you. Stacks in range and damage.' },
-  { ic: '🛡️', nm: 'Hardened Capsid', tag: 'DEFENCE', ds: '+25 max health, +1.5 armour, and heal 40.' },
-  { ic: '🩸', nm: 'Hemophage', tag: 'FEEDING', ds: 'Get 25% more from every meal. Heal 1.5 for each kill.' },
-  { ic: '🌀', nm: 'Flagella', tag: 'MOBILITY', ds: 'Swim 12% faster.' },
-  { ic: '🗡️', nm: 'Piercing Enzymes', tag: 'ATTACK', ds: 'Spores punch through one more cell.' },
-  { ic: '🪐', nm: 'Parasitic Orbitals', tag: 'PASSIVE', ds: 'Another virion orbits you and shreds whatever it touches.' },
-  { ic: '🧬', nm: 'Virulence', tag: 'ATTACK', ds: '+25% damage on everything.' },
-  { ic: '💥', nm: 'Hemorrhage Burst', tag: 'ABILITY · Q', ds: 'A shockwave that hurts and hurls everything near you and wipes out antibodies. Upgrades widen it and cut the cooldown.' },
-  { ic: '⚡', nm: 'Cytokine Dash', tag: 'ABILITY · SPACE', ds: 'Dash, untouchable, through immune cells and damage them. Upgrades hit harder and recharge faster.' },
-  { ic: '🦠', nm: 'Clone Swarm', tag: 'ABILITY · E', ds: 'Release clones that hunt immune cells down. Upgrades add clones.' },
-  { ic: '🧲', nm: 'Chemotaxis', tag: 'FEEDING', ds: 'Pull in blood from 50% further away and regenerate 0.6 HP/s.' },
+  { ic: '🎯', nm: 'Spore Volley', tag: 'ATTACK', ds: 'Fire one more spore with every volley, per rank.' },
+  { ic: '🔁', nm: 'Rapid Replication', tag: 'ATTACK', ds: '+15% fire rate per rank.' },
+  { ic: '☣️', nm: 'Toxic Aura', tag: 'PASSIVE', ds: 'Toxins eat away immune cells near you. Each rank adds range and 10 damage per second.' },
+  { ic: '🛡️', nm: 'Hardened Capsid', tag: 'DEFENCE', ds: '+25 max health and +1.5 armour per rank, and heal 40.' },
+  { ic: '🩸', nm: 'Hemophage', tag: 'FEEDING · RARE', ds: '+10% from every meal and heal 1.5 per kill, per rank.' },
+  { ic: '🌀', nm: 'Flagella', tag: 'MOBILITY', ds: 'Swim 8% faster per rank.' },
+  { ic: '🗡️', nm: 'Piercing Enzymes', tag: 'ATTACK', ds: 'Spores punch through one more cell per rank.' },
+  { ic: '🪐', nm: 'Parasitic Orbitals', tag: 'PASSIVE', ds: 'Another virion orbits you per rank and shreds whatever it touches.' },
+  { ic: '🧬', nm: 'Virulence', tag: 'ATTACK', ds: '+20% damage on everything, per rank.' },
+  { ic: '💥', nm: 'Hemorrhage Burst', tag: 'ABILITY · Q', ds: 'A shockwave that hurts and hurls everything near you and wipes out antibodies. Ranks widen it and cut the cooldown.' },
+  { ic: '⚡', nm: 'Cytokine Dash', tag: 'ABILITY · SPACE', ds: 'Dash, untouchable, through immune cells and damage them. Ranks hit harder and recharge faster.' },
+  { ic: '🦠', nm: 'Clone Swarm', tag: 'ABILITY · E', ds: 'Release clones that hunt immune cells down. Ranks add clones.' },
+  { ic: '🧲', nm: 'Chemotaxis', tag: 'FEEDING', ds: 'Pull in blood from 30% further away and regenerate 0.6 HP/s, per rank.' },
+  { ic: '💉', nm: 'Transfusion', tag: 'FULLY MUTATED', ds: 'Nothing left to mutate here: heal and bank points instead. Better grades heal more.' },
 ];
+const GRADES = [
+  { nm: 'Common', cls: 'common' }, { nm: 'Rare', cls: 'rare' }, { nm: 'Epic', cls: 'epic' }, { nm: 'Legendary', cls: 'legendary' },
+];
+const ENEMY_NAMES = ['Neutrophils', 'T-cells', 'Macrophages', 'B-cells', 'Natural Killers', 'Eosinophils'];
 
 const PALETTE = ['#e0182a', '#f4e6ff', '#ff6a3a', '#7dff4f', '#c4ff6a', '#ffd84a'];
 const DRAW_CAP = 8 * 8192;
-const HUD_LEN = 42;
+const HUD_LEN = 73;
 // HUD slots holding running event totals, and the sound each one plays when it goes up.
 const EVENTS = [[29, 'shoot'], [30, 'hit'], [31, 'pickup'], [32, 'hurt'], [33, 'burst'], [34, 'dash'],
   [35, 'swarm'], [36, 'boss'], [37, 'wave'], [38, 'eat'], [39, 'kill'], [5, 'levelup']];
-const SCREENS = ['menu', 'strains', 'scores', 'settings', 'howto', 'pause', 'levelup', 'dead'];
+const SCREENS = ['menu', 'strains', 'scores', 'stats', 'settings', 'howto', 'pause', 'levelup', 'dead'];
 
 let ctx;
 const cvs = document.getElementById('c');
@@ -74,11 +80,12 @@ async function loadWasm() {
 function show(name) {
   screen = name;
   for (const id of SCREENS) $(id).classList.toggle('show', id === name);
-  $('hud').classList.toggle('show', !!handle && name !== 'menu' && name !== 'strains' && name !== 'scores');
+  $('hud').classList.toggle('show', !!handle && !['menu', 'strains', 'scores', 'stats'].includes(name));
   $('hud').classList.toggle('playing', name === 'game');
   if (name === 'menu') fillMenu();
   if (name === 'strains') fillStrains();
   if (name === 'scores') fillScores();
+  if (name === 'stats') fillStats();
   if (name === 'settings') fillSettings();
   if (name === 'pause') $('pauseInfo').textContent = `Level ${hud[5]} · ${fmtTime(hud[6])} · ${fmtNum(hud[40])} points`;
 }
@@ -108,18 +115,26 @@ function fillMenu() {
     ? `Best score <b>${fmtNum(st.bestScore)}</b> · longest run <b>${fmtTime(st.bestTime)}</b>`
     : 'No infections yet.';
   $('menuSkin').textContent = skin().name;
-  $('menuUnlocked').textContent = `${Save.data.unlocked.length} of ${SKINS.length} strains unlocked`;
+  $('menuUnlocked').textContent = `Level ${strainTier(skin()) + 1} · ${Save.data.unlocked.length} of ${SKINS.length} strains · 🩸 ${fmtNum(Save.data.plasma)} plasma`;
 }
 
 function fillStrains() {
+  $('mutagen').innerHTML = `🩸 Plasma: <b>${fmtNum(Save.data.plasma)}</b> · earned from every run. ` +
+    'Level strains with it; each new strain you unlock raises every strain\'s level cap.';
   $('strainGrid').innerHTML = SKINS.map((s) => {
     const have = Save.data.unlocked.includes(s.id);
     const sel = Save.data.skin === s.id;
+    const next = !have && nextStrain() === s;
+    const tier = strainTier(s);
+    const info = have
+      ? `<div class="how">${esc(s.perk)}</div><div class="tier">Level ${tier + 1}: ${tierText(tier)}</div>` +
+        `<button class="btn up" data-up="${s.id}" ${canUpgrade(s) ? '' : 'disabled'}>` +
+        `${tier < bestTier() ? `Level up · 🩸 ${fmtNum(levelCost(strainLevel(s)))}` : 'Max level · unlock a strain to raise it'}</button>`
+      : `<div class="how">${next ? `Goal: ${esc(s.how)}` : 'Unlock the strains before it first.'}</div>`;
     return `<div class="strain${have ? '' : ' locked'}${sel ? ' sel' : ''}" data-skin="${s.id}" role="button" tabindex="${have ? 0 : -1}">
       <canvas data-preview="${s.id}"></canvas>
-      <div class="tag">${sel ? 'SELECTED' : have ? 'UNLOCKED' : 'LOCKED'}</div>
-      <div class="nm">${have ? esc(s.name) : '???'}</div>
-      <div class="how">${esc(s.how)}</div></div>`;
+      <div class="tag">${sel ? 'SELECTED' : have ? 'UNLOCKED' : next ? 'NEXT' : 'LOCKED'}</div>
+      <div class="nm">${have || next ? esc(s.name) : '???'}</div>${info}</div>`;
   }).join('');
   $('strainGrid').querySelectorAll('.strain').forEach((el) => {
     const pick = () => {
@@ -132,6 +147,9 @@ function fillStrains() {
     el.onclick = pick;
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
   });
+  $('strainGrid').querySelectorAll('[data-up]').forEach((b) => {
+    b.onclick = (e) => { e.stopPropagation(); upgradeStrain(SKIN_BY_ID[b.dataset.up]); };
+  });
 }
 
 function fillScores() {
@@ -143,8 +161,37 @@ function fillScores() {
   const st = Save.data.stats;
   $('lifetime').innerHTML = [
     ['Runs', fmtNum(st.runs)], ['Immune cells destroyed', fmtNum(st.kills)], ['Red cells eaten', fmtNum(st.eaten)],
-    ['Natural Killers defeated', fmtNum(st.bossKills)], ['Time infected', fmtTime(st.time)], ['Highest level', st.bestLevel],
+    ['Bosses defeated', fmtNum(st.bossKills)], ['Time infected', fmtTime(st.time)], ['Highest level', st.bestLevel],
   ].map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('');
+}
+
+function fillStats() {
+  const st = Save.data.stats, run = !!handle && backTo === 'pause';
+  const section = (title, rows) => `<h3>${title}</h3><div class="lifetime">` +
+    rows.map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('') + '</div>';
+  let html = '';
+  if (run) {
+    readHud();
+    html += section('This run', [['Time', fmtTime(hud[6])], ['Level', hud[5]], ['Score', fmtNum(hud[40])],
+      ['Cells eaten', fmtNum(hud[8])], ['Bosses defeated', hud[41]], ['Immune alert', hud[20].toFixed(1)], ['Immune armor', hud[72].toFixed(0)], ['Strain level', hud[71] + 1]]);
+    html += section('Destroyed this run', ENEMY_NAMES.map((n, i) => [n, fmtNum(hud[52 + i])]));
+    const build = MUTATIONS.slice(0, 13).map((m, i) => [m, hud[58 + i]]).filter(([, r]) => r > 0);
+    html += '<h3>Mutations</h3><div class="build">' + (build.length
+      ? build.map(([m, r]) => `<span>${m.ic} ${esc(m.nm)} <b>${r}</b></span>`).join('')
+      : '<span>None yet.</span>') + '</div>';
+  }
+  html += section('Lifetime', [['Runs', fmtNum(st.runs)], ['Time infected', fmtTime(st.time)], ['Best score', fmtNum(st.bestScore)],
+    ['Longest run', fmtTime(st.bestTime)], ['Highest level', st.bestLevel], ['Red cells eaten', fmtNum(st.eaten)],
+    ['Immune cells destroyed', fmtNum(st.kills)], ['Bosses defeated', fmtNum(st.bossKills)], ['Most bosses in a run', st.bestBosses || 0]]);
+  html += section('Destroyed, all time', ENEMY_NAMES.map((n, i) => [n, fmtNum(st.killsBy[i] || 0)]));
+  const fav = st.mutations.map((n, i) => [MUTATIONS[i], n]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 5);
+  if (fav.length) {
+    html += '<h3>Favourite mutations (ranks taken)</h3><div class="build">' +
+      fav.map(([m, n]) => `<span>${m.ic} ${esc(m.nm)} <b>${fmtNum(n)}</b></span>`).join('') + '</div>';
+  }
+  const strainRuns = SKINS.filter((s) => st.strainRuns[s.id]).map((s) => [s.name, fmtNum(st.strainRuns[s.id])]);
+  if (strainRuns.length) html += section('Runs per strain', strainRuns);
+  $('statsBody').innerHTML = html;
 }
 
 // ── settings ──────────────────────────────────────────────────────────────────────────────────
@@ -214,7 +261,7 @@ function setAimPref(mode) {
 
 function newGame() {
   if (handle) ex.game_free(handle);
-  handle = ex.game_new((Math.random() * 0xffffffff) >>> 0, vw, vh);
+  handle = ex.game_new((Math.random() * 0xffffffff) >>> 0, vw, vh, SKINS.indexOf(skin()), strainTier(skin()));
   hud = new Float32Array(HUD_LEN);
   lastState = -1; paused = false; prevEv = null;
   runRecorded = false; runUnlocks = [];
@@ -226,22 +273,41 @@ function newGame() {
   show('game');
 }
 
-function progress(includeRun) {
-  const st = Save.data.stats;
-  const extra = includeRun ? 1 : 0;
-  return {
-    runTime: hud[6], runLevel: hud[5], runScore: hud[40],
-    totalKills: st.kills + hud[7] * extra, totalEaten: st.eaten + hud[8] * extra, bossKills: st.bossKills + hud[41] * extra,
-  };
+function progress() {
+  return { time: hud[6], level: hud[5], score: hud[40], bosses: hud[41] };
 }
 
+/** The next strain to unlock, in order, or null once they all are. */
+function nextStrain() {
+  return SKINS.find((s) => !Save.data.unlocked.includes(s.id)) || null;
+}
+
+/** Index of the newest unlocked strain: the highest tier any strain can be upgraded to. */
+function bestTier() {
+  return Math.max(...Save.data.unlocked.map((id) => SKINS.findIndex((s) => s.id === id)));
+}
+function strainLevel(s) { return Save.data.levels[s.id] || 0; }
+function strainTier(s) { return SKINS.indexOf(s) + strainLevel(s); }
+function canUpgrade(s) {
+  return Save.data.unlocked.includes(s.id) && strainTier(s) < bestTier() && Save.data.plasma >= levelCost(strainLevel(s));
+}
+function upgradeStrain(s) {
+  if (!canUpgrade(s)) return;
+  Save.data.plasma -= levelCost(strainLevel(s));
+  Save.data.levels[s.id] = strainLevel(s) + 1;
+  Save.write();
+  Sound.play('levelup');
+  fillStrains();
+}
+
+/** Unlocks, in order, every strain whose goal this run has met. */
 function checkUnlocks(p) {
-  for (const s of SKINS) {
-    if (s.test(p) && Save.unlock(s.id)) {
-      runUnlocks.push(s.name);
-      toast(`New strain unlocked: ${s.name}`);
-      Sound.play('levelup');
-    }
+  for (;;) {
+    const s = nextStrain();
+    if (!s || !s.test(p) || !Save.unlock(s.id)) return;
+    runUnlocks.push(s.name);
+    toast(`New strain unlocked: ${s.name}`);
+    Sound.play('levelup');
   }
 }
 
@@ -257,8 +323,9 @@ function finishRun() {
   if (!handle || runRecorded) return null;
   runRecorded = true;
   readHud();
-  checkUnlocks(progress(true));
-  return Save.recordRun({ score: hud[40], time: hud[6], level: hud[5], kills: hud[7], eaten: hud[8], bossKills: hud[41] });
+  checkUnlocks(progress());
+  return Save.recordRun({ score: hud[40], time: hud[6], level: hud[5], kills: hud[7], eaten: hud[8], bossKills: hud[41],
+    killsBy: Array.from(hud.slice(52, 58)), ranks: Array.from(hud.slice(58, 71)) });
 }
 
 function quitToMenu() {
@@ -271,13 +338,14 @@ function quitToMenu() {
 }
 
 function showDeath() {
-  const result = finishRun() || { rank: 0, best: false };
+  const result = finishRun() || { rank: 0, best: false, plasma: 0 };
   $('finalScore').textContent = fmtNum(hud[40]);
   $('finalBadge').textContent = result.best ? 'New high score!' : result.rank ? `#${result.rank} on your high scores` : '';
   $('final').innerHTML = [
     ['Survived', fmtTime(hud[6])], ['Level', hud[5]], ['Kills', fmtNum(hud[7])], ['Cells eaten', fmtNum(hud[8])],
   ].map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('');
-  $('finalUnlocks').textContent = runUnlocks.length ? `Strains unlocked this run: ${runUnlocks.join(', ')}` : '';
+  $('finalUnlocks').textContent = [result.plasma ? `+${fmtNum(result.plasma)} plasma 🩸` : '',
+    runUnlocks.length ? `Strains unlocked: ${runUnlocks.join(', ')}` : ''].filter(Boolean).join(' · ');
   show('dead');
 }
 
@@ -303,7 +371,14 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   const inField = e.target instanceof HTMLInputElement;
   if (!inField && [' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-  if (e.repeat) return;
+  if (e.repeat) {
+    // Holding a choice key keeps picking through a backlog of mutations.
+    if (screen === 'levelup' && performance.now() - lastPick > 110) {
+      if (['1', '2', '3'].includes(k)) choose(+k - 1);
+      else if (k === 'r') chooseRandom();
+    }
+    return;
+  }
   keys.add(k);
   if (k === 'm') { toggleMute('musicMuted'); if (screen === 'settings') fillSettings(); }
   if (k === 'n') { toggleMute('sfxMuted'); if (screen === 'settings') fillSettings(); }
@@ -319,6 +394,7 @@ window.addEventListener('keydown', (e) => {
   else if (screen === 'pause' && k === 'p') setPaused(false);
   if (screen === 'game' && (k === 'f' || k === 'tab')) { e.preventDefault(); toggleAim(); }
   if (screen === 'levelup' && ['1', '2', '3'].includes(k)) choose(+k - 1);
+  if (screen === 'levelup' && k === 'r') chooseRandom();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => { keys.clear(); if (screen === 'game') setPaused(true); });
@@ -347,7 +423,10 @@ function buttons() {
   return (keys.has('q') ? 1 : 0) | (keys.has(' ') || keys.has('shift') ? 2 : 0) | (keys.has('e') ? 4 : 0) | aim;
 }
 
+let lastPick = 0;
 function choose(slot) {
+  if (screen !== 'levelup') return;
+  lastPick = performance.now();
   Sound.play('click');
   const st = ex.game_choose(handle, slot);
   lastState = st;
@@ -387,18 +466,22 @@ function readHud() {
 function showChoices() {
   readHud();
   const ids = [hud[15], hud[16], hud[17]];
-  const owned = { 9: hud[12], 10: hud[13], 11: hud[14] };
   $('lvsub').textContent = `Level ${hud[5]}: your genome destabilises. Choose an adaptation.` +
     (hud[25] > 1 ? `  (${hud[25]} mutations waiting)` : '');
   $('cards').innerHTML = ids.map((id, i) => {
-    const m = MUTATIONS[id];
-    const lvl = owned[id] ? ` (level ${owned[id] + 1})` : '';
-    return `<div class="card" data-slot="${i}"><span class="k">${i + 1}</span><div class="ic">${m.ic}</div><div class="tag">${m.tag}</div>` +
-      `<div class="nm">${m.nm}${lvl}</div><div class="ds">${m.ds}</div></div>`;
+    const m = MUTATIONS[id], gr = GRADES[hud[42 + i]] || GRADES[0];
+    const have = hud[45 + i], cap = hud[48 + i], gain = Math.min(hud[42 + i] + 1, cap - have);
+    const ranks = id === 13 ? '' : `<div class="rk">Rank ${have} → ${have + gain} <span>of ${cap}</span></div>`;
+    return `<div class="card g-${gr.cls}" data-slot="${i}"><span class="k">${i + 1}</span><div class="ic">${m.ic}</div>` +
+      `<div class="grade">${gr.nm}${gain > 1 ? ` · +${gain} ranks` : ''}</div><div class="tag">${m.tag}</div>` +
+      `<div class="nm">${m.nm}</div>${ranks}<div class="ds">${m.ds}</div></div>`;
   }).join('');
   $('cards').querySelectorAll('.card').forEach((c) => { c.onclick = () => choose(+c.dataset.slot); });
+  $('randomHint').textContent = hud[25] > 1 ? 'Hold 1, 2 or 3 to keep taking that slot, or hold R to pick at random.' : '';
   show('levelup');
 }
+function chooseRandom() { choose(Math.floor(Math.random() * 3)); }
+$('randomBtn').onclick = chooseRandom;
 
 function updateHud(t) {
   readHud();
@@ -411,6 +494,7 @@ function updateHud(t) {
   $('score').textContent = fmtNum(hud[40]);
   $('kills').textContent = fmtNum(kills);
   $('threat').textContent = hud[20].toFixed(1);
+  $('armor').textContent = Math.round(hud[72]);
   const manual = hud[28] === 1;
   $('aimBtn').firstChild.textContent = manual ? 'Aim: Manual' : 'Aim: Auto';
   $('aimBtn').classList.toggle('manual', manual);
@@ -430,7 +514,7 @@ function updateHud(t) {
   }
   if (state === 0 && t > unlockCheckAt) {
     unlockCheckAt = t + 0.5;
-    checkUnlocks(progress(true));
+    checkUnlocks(progress());
   }
 }
 
@@ -541,6 +625,21 @@ function drawEnemy(x, y, r, kind, flash, hpFrac, spin) {
     ctx.fillStyle = '#e3c7ff'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
     ctx.fillStyle = '#7a3cc4'; ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, 6.283); ctx.fill();
     for (let i = 0; i < 6; i++) drawY(x + Math.cos(i + spin) * r, y + Math.sin(i + spin) * r, 5, i + spin, '#ffd84a');
+  } else if (kind === 5) { // Eosinophil boss: bilobed nucleus packed with glowing orange granules
+    blob(x, y, r, 7, 0.05, spin * 0.8);
+    const g = ctx.createRadialGradient(x, y, r * 0.1, x, y, r * 1.1);
+    g.addColorStop(0, '#ffd2a0'); g.addColorStop(0.75, '#e0702a'); g.addColorStop(1, '#5a1a06');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,170,80,0.7)'; ctx.stroke();
+    ctx.fillStyle = '#7a1f3a';
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath(); ctx.ellipse(x + sgn * r * 0.3, y, r * 0.26, r * 0.34, sgn * 0.4 + spin * 0.2, 0, 6.283); ctx.fill();
+    }
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.39 + spin * 0.5, d = r * (0.2 + (i % 7) * 0.1);
+      ctx.fillStyle = `rgba(255,${150 + (i % 4) * 25},60,${0.55 + 0.45 * Math.sin(spin * 5 + i)})`;
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 3.2, 0, 6.283); ctx.fill();
+    }
   } else { // Natural Killer boss
     const g = ctx.createRadialGradient(x, y, r * 0.1, x, y, r * 1.1);
     g.addColorStop(0, '#6a2aa0'); g.addColorStop(0.8, '#2b0b47'); g.addColorStop(1, '#14031f');
@@ -559,7 +658,7 @@ function drawEnemy(x, y, r, kind, flash, hpFrac, spin) {
     ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
     ctx.globalAlpha = 1;
   }
-  if (hpFrac < 0.999 && kind !== 4) {
+  if (hpFrac < 0.999 && kind < 4) {
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x - r, y - r - 9, r * 2, 4);
     ctx.fillStyle = '#ff5a5a'; ctx.fillRect(x - r, y - r - 9, r * 2 * Math.max(0, hpFrac), 4);
   }

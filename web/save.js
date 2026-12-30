@@ -10,8 +10,11 @@ const Save = (() => {
     settings: { music: 0.7, sfx: 0.8, musicMuted: false, sfxMuted: false, aim: 'auto' },
     skin: 'classic',
     unlocked: ['classic'],
+    levels: {}, // strain id -> levels bought
+    plasma: 0,
     scores: [], // { score, time, level, kills, skin, date }
-    stats: { runs: 0, kills: 0, eaten: 0, time: 0, bossKills: 0, bestTime: 0, bestLevel: 0, bestScore: 0 },
+    stats: { runs: 0, kills: 0, eaten: 0, time: 0, bossKills: 0, bestTime: 0, bestLevel: 0, bestScore: 0, bestBosses: 0,
+      killsBy: [0, 0, 0, 0, 0, 0], mutations: Array(13).fill(0), strainRuns: {} },
   });
 
   let data = fresh();
@@ -24,8 +27,9 @@ const Save = (() => {
         data = {
           ...f, ...d,
           settings: { ...f.settings, ...d.settings },
-          stats: { ...f.stats, ...d.stats },
+          stats: { ...f.stats, ...d.stats, strainRuns: { ...(d.stats && d.stats.strainRuns) } },
           unlocked: Array.isArray(d.unlocked) ? d.unlocked : f.unlocked,
+          levels: { ...d.levels },
           scores: Array.isArray(d.scores) ? d.scores : [],
         };
       } else {
@@ -54,15 +58,22 @@ const Save = (() => {
     s.bestTime = Math.max(s.bestTime, run.time);
     s.bestLevel = Math.max(s.bestLevel, run.level);
     s.bestScore = Math.max(s.bestScore, run.score);
+    s.bestBosses = Math.max(s.bestBosses, run.bossKills);
+    (run.killsBy || []).forEach((n, i) => { s.killsBy[i] = (s.killsBy[i] || 0) + n; });
+    (run.ranks || []).forEach((n, i) => { s.mutations[i] = (s.mutations[i] || 0) + n; });
+    s.strainRuns[data.skin] = (s.strainRuns[data.skin] || 0) + 1;
     const entry = { score: Math.round(run.score), time: run.time, level: run.level, kills: run.kills,
       skin: data.skin, date: new Date().toLocaleDateString() };
     data.scores.push(entry);
     data.scores.sort((a, b) => b.score - a.score);
     data.scores = data.scores.slice(0, MAX_SCORES);
+    const plasma = plasmaFor(run);
+    data.plasma += plasma;
     write();
-    return { rank: data.scores.indexOf(entry) + 1, best: run.score > prevBest };
+    return { rank: data.scores.indexOf(entry) + 1, best: run.score > prevBest, plasma };
   }
 
+  /** Unlocks strain `id`. Returns false if it was already unlocked. */
   function unlock(id) {
     if (data.unlocked.includes(id)) return false;
     data.unlocked.push(id);
