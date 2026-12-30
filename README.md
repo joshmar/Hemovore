@@ -1,5 +1,7 @@
 # Hemovore
 
+**[Play it in your browser](https://joshmar.github.io/Hemovore/)**
+
 A top-down survival game about a blood virus, written in [Blood](https://github.com/anomalyco/blood).
 Everything that is game logic lives in Blood and is compiled to WebAssembly: movement, the immune
 system's AI, spawning and waves, collisions, feeding, leveling, mutations and abilities.
@@ -7,6 +9,7 @@ The browser (`web/game.js`) only forwards input and draws the list of shapes Blo
 
 ## Play
 
+- Online: **https://joshmar.github.io/Hemovore/** (rebuilt and deployed from `main` by `.github/workflows/pages.yml`)
 - Double-click `dist/hemovore.html` (after `./build.ps1`), or
 - serve `web/` over http (`python -m http.server 8765 --directory web`) and open http://localhost:8765
 
