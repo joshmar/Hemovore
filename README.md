@@ -14,7 +14,7 @@ The browser (`web/game.js`) only forwards input and draws the list of shapes Blo
 - serve `web/` over http (`python -m http.server 8765 --directory web`) and open http://localhost:8765
 
 WASD/arrows to swim. Spores fire automatically at the nearest immune cell, or at bosses first, or at
-your mouse with manual aim (all under Settings → Aim). Eat red cells and blood drops to level up and
+your mouse with manual aim (all under Settings → Aim; T swaps auto aim's target during a run). Eat red cells and blood drops to level up and
 pick mutations (1/2/3, R or the button for a random pick; hold the key to keep picking through a
 backlog). Q = Hemorrhage Burst, Space = Cytokine Dash, E = Clone Swarm (once mutated).
 Esc/P opens the pause menu; M/N mute music and sound effects.
