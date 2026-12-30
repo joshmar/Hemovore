@@ -1,0 +1,148 @@
+/// The WebAssembly surface: the browser holds an opaque handle and calls these each frame.
+namespace virus
+
+@export("game_new")
+pub fn game_new(seed: u32, vw: f32, vh: f32) -> u64 {
+    match std.hot.try_box_new(new_game(seed, vw, vh)) {
+        .Ok(h) => h,
+        .Err(_) => 0,
+    }
+}
+
+@export("game_free")
+pub fn game_free(h: u64) -> u32 {
+    if std.hot.try_box_drop<Game>(h) { 1 } else { 0 }
+}
+
+@export("game_resize")
+pub fn game_resize(h: u64, vw: f32, vh: f32) -> u32 {
+    std.hot.try_with_box_mut(h) { mut g: Game =>
+        g.vw = vw
+        g.vh = vh
+        1u32
+    } ?? 0
+}
+
+/// One frame of simulation. Returns the game state (0 play, 1 level up, 2 dead).
+@export("game_step")
+pub fn game_step(h: u64, dt: f32, ax: f32, ay: f32, mx: f32, my: f32, buttons: u32) -> u32 {
+    std.hot.try_with_box_mut(h) { mut g: Game =>
+        step(mut g, dt, ax, ay, mx, my, buttons)
+        g.state
+    } ?? 99
+}
+
+@export("game_choose")
+pub fn game_choose(h: u64, slot: u32) -> u32 {
+    std.hot.try_with_box_mut(h) { mut g: Game =>
+        choose(mut g, slot)
+        g.state
+    } ?? 99
+}
+
+@export("game_draw")
+pub fn game_draw(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0 }
+    let n = draw(g, mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n.to_u32()
+}
+
+@export("game_hud")
+pub fn game_hud(h: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(h) else { return 0 }
+    let n = hud(g, mut out)
+    let _ = std.hot.try_box_put(h, move g)
+    n.to_u32()
+}
+
+// ── tests ─────────────────────────────────────────────────────────────────────────────────────
+
+test "a new game starts alive with cells around" {
+    let g = new_game(1, 1280.0, 720.0)
+    assert g.state == S_PLAY
+    assert g.cells.len() == CELL_TARGET
+    assert g.p.hp == 100.0
+}
+
+test "immune cells arrive and the virus fires at them" {
+    let g = new_game(3, 1280.0, 720.0)
+    for _i in 0..600 {
+        step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
+        if g.state == S_LEVELUP {
+            choose(mut g, 0)
+        }
+    }
+    assert g.t > 9.0
+    assert g.kills > 0 || g.enemies.len() > 0
+}
+
+test "eating blood levels the virus up and offers mutations" {
+    let g = new_game(5, 1280.0, 720.0)
+    g.p.blood = 100.0
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
+    assert g.state == S_LEVELUP
+    assert g.p.level > 1
+    assert g.c0 != g.c1 && g.c1 != g.c2 && g.c0 != g.c2
+    let before = g.pending
+    choose(mut g, 1)
+    assert g.pending == before - 1
+}
+
+test "hemorrhage burst damages nearby immune cells" {
+    let g = new_game(7, 1280.0, 720.0)
+    g.p.burst_lv = 1
+    g.enemies.push(make_enemy(E_MACROPHAGE, 1, 60.0, 0.0, 1.0))
+    let hp0 = g.enemies[0].hp
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, B_BURST)
+    assert g.enemies.len() == 0 || g.enemies[0].hp < hp0
+}
+
+test "manual aim shoots at the mouse even with no immune cells around" {
+    let g = new_game(13, 1280.0, 720.0)
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, B_AIM)
+    assert g.manual_aim
+    for _i in 0..40 {
+        step(mut g, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, 0)
+    }
+    assert g.n_shots > 0
+    assert g.spores.len() > 0 && g.spores[0].vx > 0.0
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, B_AIM)
+    assert !g.manual_aim
+}
+
+test "score rises with time and kills, and boss kills are counted" {
+    let g = new_game(15, 1280.0, 720.0)
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
+    let s0 = g.score
+    assert s0 > 0.0
+    let boss = make_enemy(E_NK, 1, 400.0, 0.0, 1.0)
+    boss.hp = 0.0
+    g.enemies.push(boss)
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
+    assert g.n_boss_kills == 1
+    assert g.score >= s0 + 1000.0
+}
+
+test "the virus dies when overwhelmed" {
+    let g = new_game(9, 1280.0, 720.0)
+    g.p.inv = 0.0
+    g.p.hp = 1.0
+    g.enemies.push(make_enemy(E_MACROPHAGE, 1, 5.0, 0.0, 1.0))
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 0.0, 0.0, 0)
+    assert g.state == S_DEAD
+}
+
+test "draw and hud fill their buffers" {
+    let h = game_new(11, 1280.0, 720.0)
+    assert h != 0
+    let st = game_step(h, 0.016, 1.0, 0.0, 0.0, 0.0, 0)
+    assert st == S_PLAY
+    let buf: Vec<f32> = Vec.filled(8192, 0.0)
+    let n = game_draw(h, mut buf)
+    assert n > 0
+    assert n.to_u64() % REC == 0
+    let hb: Vec<f32> = Vec.filled(HUD_LEN, 0.0)
+    assert game_hud(h, mut hb) == HUD_LEN.to_u32()
+    assert game_free(h) == 1
+}

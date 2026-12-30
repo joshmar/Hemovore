@@ -1,0 +1,1162 @@
+/// Hemovore: a blood virus survival game. All simulation lives here; the browser only draws
+/// the draw list that `draw` writes and forwards input.
+namespace virus
+
+// ── game states ───────────────────────────────────────────────────────────────────────────────
+pub const S_PLAY: u32 = 0
+pub const S_LEVELUP: u32 = 1
+pub const S_DEAD: u32 = 2
+
+// ── enemy kinds ───────────────────────────────────────────────────────────────────────────────
+pub const E_NEUTROPHIL: u32 = 0
+pub const E_TCELL: u32 = 1
+pub const E_MACROPHAGE: u32 = 2
+pub const E_BCELL: u32 = 3
+pub const E_NK: u32 = 4
+
+// ── draw kinds (the browser switches on these) ───────────────────────────────────────────────
+pub const D_PLAYER: f32 = 1.0
+pub const D_RBC: f32 = 2.0
+pub const D_ENEMY: f32 = 3.0
+pub const D_SPORE: f32 = 8.0
+pub const D_ANTIBODY: f32 = 9.0
+pub const D_DROP: f32 = 10.0
+pub const D_ORBITAL: f32 = 11.0
+pub const D_MINION: f32 = 12.0
+pub const D_RING: f32 = 13.0
+pub const D_PARTICLE: f32 = 14.0
+pub const D_AURA: f32 = 15.0
+
+/// Floats per draw record: kind, x, y, r, a, b, c, d.
+pub const REC: u64 = 8
+
+// ── mutations offered on level up ─────────────────────────────────────────────────────────────
+pub const M_VOLLEY: u32 = 0
+pub const M_RAPID: u32 = 1
+pub const M_AURA: u32 = 2
+pub const M_CAPSID: u32 = 3
+pub const M_HEMOPHAGE: u32 = 4
+pub const M_FLAGELLA: u32 = 5
+pub const M_PIERCE: u32 = 6
+pub const M_ORBITAL: u32 = 7
+pub const M_VIRULENCE: u32 = 8
+pub const M_BURST: u32 = 9
+pub const M_DASH: u32 = 10
+pub const M_SWARM: u32 = 11
+pub const M_CHEMOTAXIS: u32 = 12
+pub const MUTATIONS: u64 = 13
+
+/// Input button bits.
+pub const B_BURST: u32 = 1
+pub const B_DASH: u32 = 2
+pub const B_SWARM: u32 = 4
+/// Toggles between auto-aim and aiming at the mouse.
+pub const B_AIM: u32 = 8
+
+pub const ORBIT_R: f32 = 70.0
+pub const CELL_TARGET: u64 = 70
+pub const MAX_ENEMIES: u64 = 300
+pub const MAX_FX: u64 = 700
+
+@derive(Copy)
+pub struct Player {
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub r: f32
+    pub angle: f32
+    pub hp: f32
+    pub max_hp: f32
+    pub armor: f32
+    pub regen: f32
+    pub speed: f32
+    pub blood: f32
+    pub blood_next: f32
+    pub level: u32
+    pub fire_cd: f32
+    pub fire_rate: f32
+    pub dmg: f32
+    pub shots: u32
+    pub pierce: u32
+    pub aura_dmg: f32
+    pub aura_r: f32
+    pub orbitals: u32
+    pub orbit_angle: f32
+    pub lifesteal: f32
+    pub feed: f32
+    pub magnet: f32
+    pub inv: f32
+    pub hurt: f32
+    pub dash_t: f32
+    pub dash_dx: f32
+    pub dash_dy: f32
+    pub burst_lv: u32
+    pub burst_cd: f32
+    pub dash_lv: u32
+    pub dash_cd: f32
+    pub swarm_lv: u32
+    pub swarm_cd: f32
+}
+
+@derive(Copy)
+pub struct Enemy {
+    pub id: u32
+    pub kind: u32
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub r: f32
+    pub hp: f32
+    pub max_hp: f32
+    pub speed: f32
+    pub dmg: f32
+    pub cd: f32
+    pub flash: f32
+    pub spin: f32
+}
+
+@derive(Copy)
+pub struct Shot {
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub r: f32
+    pub dmg: f32
+    pub life: f32
+    pub pierce: u32
+    pub last: u32
+}
+
+@derive(Copy)
+pub struct Cell {
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub r: f32
+    pub spin: f32
+    pub alive: bool
+}
+
+@derive(Copy)
+pub struct Drop {
+    pub x: f32
+    pub y: f32
+    pub value: f32
+    pub life: f32
+}
+
+@derive(Copy)
+pub struct Fx {
+    pub ring: bool
+    pub x: f32
+    pub y: f32
+    pub vx: f32
+    pub vy: f32
+    pub r: f32
+    pub life: f32
+    pub max_life: f32
+    pub color: f32
+}
+
+pub struct Game {
+    pub rng: std.rand.Rng
+    pub state: u32
+    pub vw: f32
+    pub vh: f32
+    pub t: f32
+    pub p: Player
+    pub enemies: Vec<Enemy>
+    pub spores: Vec<Shot>
+    pub antibodies: Vec<Shot>
+    pub minions: Vec<Shot>
+    pub cells: Vec<Cell>
+    pub drops: Vec<Drop>
+    pub fx: Vec<Fx>
+    pub spawn_t: f32
+    pub boss_t: f32
+    pub wave_t: f32
+    pub next_id: u32
+    pub kills: u32
+    pub eaten: u32
+    pub pending: u32
+    pub c0: u32
+    pub c1: u32
+    pub c2: u32
+    pub shake: f32
+    pub manual_aim: bool
+    pub aim_x: f32
+    pub aim_y: f32
+    // Running totals of events; the browser plays a sound when one goes up.
+    pub n_shots: u32
+    pub n_hits: u32
+    pub n_pickups: u32
+    pub n_hurts: u32
+    pub n_bursts: u32
+    pub n_dashes: u32
+    pub n_swarms: u32
+    pub n_bosses: u32
+    pub n_waves: u32
+    pub n_boss_kills: u32
+    pub score: f32
+    pub prev_buttons: u32
+    pub boss_hp: f32
+}
+
+// ── small math helpers ────────────────────────────────────────────────────────────────────────
+
+pub fn len2(x: f32, y: f32) -> f32 {
+    std.f32.sqrt(x * x + y * y)
+}
+
+pub fn fl(x: u32) -> f32 {
+    x.to_f32()
+}
+
+pub fn threat(t: f32) -> f32 {
+    1.0 + t / 55.0
+}
+
+// ── construction ──────────────────────────────────────────────────────────────────────────────
+
+pub fn new_player() -> Player {
+    Player {
+        x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 15.0, angle: 0.0,
+        hp: 100.0, max_hp: 100.0, armor: 0.0, regen: 0.0, speed: 210.0,
+        blood: 0.0, blood_next: 10.0, level: 1,
+        fire_cd: 0.5, fire_rate: 2.1, dmg: 13.0, shots: 1, pierce: 0,
+        aura_dmg: 0.0, aura_r: 0.0, orbitals: 0, orbit_angle: 0.0,
+        lifesteal: 0.0, feed: 1.0, magnet: 160.0,
+        inv: 1.0, hurt: 0.0, dash_t: 0.0, dash_dx: 1.0, dash_dy: 0.0,
+        burst_lv: 0, burst_cd: 0.0, dash_lv: 0, dash_cd: 0.0, swarm_lv: 0, swarm_cd: 0.0,
+    }
+}
+
+pub fn new_game(seed: u32, vw: f32, vh: f32) -> Game {
+    let g = Game {
+        rng: std.rand.seeded(seed.to_u64() + 1),
+        state: S_PLAY,
+        vw: vw, vh: vh, t: 0.0,
+        p: new_player(),
+        enemies: [], spores: [], antibodies: [], minions: [], cells: [], drops: [], fx: [],
+        spawn_t: 1.5, boss_t: 150.0, wave_t: 45.0, next_id: 1,
+        kills: 0, eaten: 0, pending: 0, c0: 0, c1: 0, c2: 0,
+        shake: 0.0, prev_buttons: 0, boss_hp: 0.0,
+        manual_aim: false, aim_x: 0.0, aim_y: 0.0,
+        n_shots: 0, n_hits: 0, n_pickups: 0, n_hurts: 0, n_bursts: 0, n_dashes: 0, n_swarms: 0,
+        n_bosses: 0, n_waves: 0, n_boss_kills: 0, score: 0.0,
+    }
+    // Seed the bloodstream with red cells already in view.
+    for _i in 0..CELL_TARGET {
+        let c = random_cell(mut g.rng, 0.0, 0.0, 60.0, 1100.0)
+        g.cells.push(c)
+    }
+    g
+}
+
+pub fn random_cell(mut rng: std.rand.Rng, cx: f32, cy: f32, rmin: f32, rmax: f32) -> Cell {
+    let a = rng.range_f32(0.0, std.f32.TAU)
+    let d = rng.range_f32(rmin, rmax)
+    Cell {
+        x: cx + std.f32.cos(a) * d,
+        y: cy + std.f32.sin(a) * d,
+        vx: rng.range_f32(-12.0, 12.0) + 18.0,
+        vy: rng.range_f32(-12.0, 12.0),
+        r: rng.range_f32(9.0, 14.0),
+        spin: rng.range_f32(0.0, std.f32.TAU),
+        alive: true,
+    }
+}
+
+pub fn make_enemy(kind: u32, id: u32, x: f32, y: f32, th: f32) -> Enemy {
+    let r: f32 = 14.0
+    let hp: f32 = 20.0
+    let speed: f32 = 80.0
+    let dmg: f32 = 8.0
+    if kind == E_TCELL {
+        r = 11.0
+        hp = 16.0
+        speed = 115.0
+        dmg = 8.0
+    } else if kind == E_MACROPHAGE {
+        r = 30.0
+        hp = 120.0
+        speed = 45.0
+        dmg = 22.0
+    } else if kind == E_BCELL {
+        r = 16.0
+        hp = 30.0
+        speed = 70.0
+        dmg = 6.0
+    } else if kind == E_NK {
+        r = 52.0
+        hp = 900.0
+        speed = 55.0
+        dmg = 30.0
+    }
+    let scale = 1.0 + (th - 1.0) * 0.45 + (th - 1.0) * (th - 1.0) * 0.03
+    Enemy {
+        id: id, kind: kind, x: x, y: y, vx: 0.0, vy: 0.0, r: r,
+        hp: hp * scale, max_hp: hp * scale, speed: speed * std.f32.min(1.8, 1.0 + (th - 1.0) * 0.1),
+        dmg: dmg * (1.0 + (th - 1.0) * 0.15), cd: 1.5, flash: 0.0, spin: 0.0,
+    }
+}
+
+// ── effects ───────────────────────────────────────────────────────────────────────────────────
+
+pub fn burst_fx(mut g: Game, x: f32, y: f32, n: u64, speed: f32, color: f32, size: f32) {
+    for _i in 0..n {
+        if g.fx.len() >= MAX_FX {
+            return
+        }
+        let a = g.rng.range_f32(0.0, std.f32.TAU)
+        let s = g.rng.range_f32(speed * 0.3, speed)
+        let life = g.rng.range_f32(0.3, 0.8)
+        g.fx.push(Fx {
+            ring: false, x: x, y: y, vx: std.f32.cos(a) * s, vy: std.f32.sin(a) * s,
+            r: g.rng.range_f32(size * 0.5, size), life: life, max_life: life, color: color,
+        })
+    }
+}
+
+pub fn ring_fx(mut g: Game, x: f32, y: f32, r: f32, life: f32, color: f32) {
+    g.fx.push(Fx {
+        ring: true, x: x, y: y, vx: 0.0, vy: 0.0, r: r, life: life, max_life: life, color: color,
+    })
+}
+
+// ── the frame ─────────────────────────────────────────────────────────────────────────────────
+
+/// Advance one frame. `ax, ay` is the movement axis, `mx, my` the mouse in world space.
+pub fn step(mut g: Game, dt0: f32, ax: f32, ay: f32, mx: f32, my: f32, buttons: u32) {
+    let pressed = buttons & (buttons ^ g.prev_buttons)
+    g.prev_buttons = buttons
+    let dt = std.f32.clamp(dt0, 0.0, 0.05)
+    g.shake = std.f32.max(0.0, g.shake - dt * 30.0)
+    update_fx(mut g, dt)
+    if g.state != S_PLAY {
+        return
+    }
+    g.t += dt
+    g.score += dt * 5.0
+    update_player(mut g, dt, ax, ay, mx, my, pressed)
+    spawn(mut g, dt)
+    update_cells(mut g, dt)
+    update_enemies(mut g, dt)
+    separate(mut g)
+    update_spores(mut g, dt)
+    update_minions(mut g, dt)
+    update_antibodies(mut g, dt)
+    reap(mut g)
+    update_drops(mut g, dt)
+    level_check(mut g)
+    if g.p.hp <= 0.0 {
+        g.p.hp = 0.0
+        g.state = S_DEAD
+        g.shake = 25.0
+        let px = g.p.x
+        let py = g.p.y
+        burst_fx(mut g, px, py, 120, 420.0, 0.0, 7.0)
+        ring_fx(mut g, px, py, 260.0, 1.2, 0.0)
+    }
+}
+
+pub fn update_player(mut g: Game, dt: f32, ax: f32, ay: f32, mx: f32, my: f32, pressed: u32) {
+    let p = g.p
+    let al = len2(ax, ay)
+    let dx: f32 = 0.0
+    let dy: f32 = 0.0
+    if al > 0.01 {
+        dx = ax / al
+        dy = ay / al
+    }
+    if p.dash_t > 0.0 {
+        p.dash_t -= dt
+        p.vx = p.dash_dx * p.speed * 3.6
+        p.vy = p.dash_dy * p.speed * 3.6
+    } else {
+        let k = std.f32.min(1.0, dt * 10.0)
+        p.vx = std.f32.lerp(p.vx, dx * p.speed, k)
+        p.vy = std.f32.lerp(p.vy, dy * p.speed, k)
+    }
+    p.x += p.vx * dt
+    p.y += p.vy * dt
+    p.inv = std.f32.max(0.0, p.inv - dt)
+    p.hurt = std.f32.max(0.0, p.hurt - dt)
+    p.burst_cd = std.f32.max(0.0, p.burst_cd - dt)
+    p.dash_cd = std.f32.max(0.0, p.dash_cd - dt)
+    p.swarm_cd = std.f32.max(0.0, p.swarm_cd - dt)
+    p.hp = std.f32.min(p.max_hp, p.hp + p.regen * dt)
+    p.orbit_angle += dt * 3.2
+    p.angle += dt * (0.6 + len2(p.vx, p.vy) / 200.0)
+    let target_r = std.f32.min(44.0, 15.0 + fl(p.level) * 0.9)
+    p.r = std.f32.lerp(p.r, target_r, std.f32.min(1.0, dt * 3.0))
+
+    // Cytokine Dash: toward movement, or toward the mouse when standing still.
+    let do_dash = (pressed & B_DASH) != 0 && p.dash_lv > 0 && p.dash_cd <= 0.0
+    if do_dash {
+        let ddx = dx
+        let ddy = dy
+        if al <= 0.01 {
+            let ml = std.f32.max(0.001, len2(mx - p.x, my - p.y))
+            ddx = (mx - p.x) / ml
+            ddy = (my - p.y) / ml
+        }
+        p.dash_dx = ddx
+        p.dash_dy = ddy
+        p.dash_t = 0.2
+        p.inv = std.f32.max(p.inv, 0.35)
+        p.dash_cd = std.f32.max(1.0, 4.0 - 0.6 * fl(p.dash_lv))
+    }
+    let do_burst = (pressed & B_BURST) != 0 && p.burst_lv > 0 && p.burst_cd <= 0.0
+    if do_burst {
+        p.burst_cd = std.f32.max(2.5, 9.0 - 1.2 * fl(p.burst_lv))
+    }
+    let do_swarm = (pressed & B_SWARM) != 0 && p.swarm_lv > 0 && p.swarm_cd <= 0.0
+    if do_swarm {
+        p.swarm_cd = std.f32.max(7.0, 18.0 - 2.2 * fl(p.swarm_lv))
+    }
+    g.p = p
+    g.aim_x = mx
+    g.aim_y = my
+    if (pressed & B_AIM) != 0 {
+        g.manual_aim = !g.manual_aim
+    }
+    if do_dash {
+        g.n_dashes += 1
+        burst_fx(mut g, p.x, p.y, 18, 220.0, 3.0, 4.0)
+    }
+    if do_burst {
+        g.n_bursts += 1
+        hemorrhage(mut g)
+    }
+    if do_swarm {
+        g.n_swarms += 1
+        let n = 3 + 2 * p.swarm_lv
+        for i in 0..n {
+            let a = fl(i) * std.f32.TAU / fl(n)
+            g.minions.push(Shot {
+                x: p.x, y: p.y, vx: std.f32.cos(a) * 260.0, vy: std.f32.sin(a) * 260.0,
+                r: 6.0, dmg: 22.0 + 8.0 * fl(p.swarm_lv), life: 9.0, pierce: 0, last: 0,
+            })
+        }
+        ring_fx(mut g, p.x, p.y, 90.0, 0.4, 4.0)
+    }
+    fire(mut g, dt)
+}
+
+/// Hemorrhage Burst: a shockwave that hurts and hurls everything near the virus.
+pub fn hemorrhage(mut g: Game) {
+    let p = g.p
+    let radius = 150.0 + 40.0 * fl(p.burst_lv)
+    let dmg = (45.0 + 30.0 * fl(p.burst_lv)) * (p.dmg / 13.0)
+    for e in mut g.enemies {
+        let dx = e.x - p.x
+        let dy = e.y - p.y
+        let d = len2(dx, dy)
+        if d < radius + e.r {
+            e.hp -= dmg
+            e.flash = 0.15
+            let push = 520.0 / std.f32.max(1.0, e.r / 14.0)
+            let nd = std.f32.max(1.0, d)
+            e.vx += dx / nd * push
+            e.vy += dy / nd * push
+        }
+    }
+    g.antibodies.retain { s => len2(s.x - p.x, s.y - p.y) > radius }
+    g.shake = std.f32.max(g.shake, 12.0)
+    ring_fx(mut g, p.x, p.y, radius, 0.5, 0.0)
+    ring_fx(mut g, p.x, p.y, radius * 0.6, 0.35, 1.0)
+    burst_fx(mut g, p.x, p.y, 40, radius * 2.0, 0.0, 6.0)
+}
+
+pub fn fire(mut g: Game, dt: f32) {
+    let p = g.p
+    g.p.fire_cd -= dt
+    if g.p.fire_cd > 0.0 {
+        return
+    }
+    // Manual: shoot at the mouse. Auto: the nearest immune cell in range.
+    let best: f32 = 640.0
+    let tx: f32 = g.aim_x
+    let ty: f32 = g.aim_y
+    let found = g.manual_aim && len2(tx - p.x, ty - p.y) > 1.0
+    if g.manual_aim {
+        best = -1.0
+    }
+    for e in g.enemies {
+        let d = len2(e.x - p.x, e.y - p.y) - e.r
+        if d < best {
+            best = d
+            tx = e.x
+            ty = e.y
+            found = true
+        }
+    }
+    if !found {
+        g.p.fire_cd = 0.05
+        return
+    }
+    g.p.fire_cd = 1.0 / p.fire_rate
+    g.n_shots += 1
+    let base = std.f32.atan2(ty - p.y, tx - p.x)
+    let spread: f32 = 0.16
+    let n = p.shots
+    for i in 0..n {
+        let off = (fl(i) - (fl(n) - 1.0) / 2.0) * spread
+        let a = base + off
+        g.spores.push(Shot {
+            x: p.x + std.f32.cos(a) * p.r, y: p.y + std.f32.sin(a) * p.r,
+            vx: std.f32.cos(a) * 520.0, vy: std.f32.sin(a) * 520.0,
+            r: 5.0 + fl(p.level) * 0.08, dmg: p.dmg, life: 1.4, pierce: p.pierce, last: 0,
+        })
+    }
+}
+
+pub fn spawn(mut g: Game, dt: f32) {
+    let th = threat(g.t)
+    g.spawn_t -= dt
+    g.boss_t -= dt
+    let p = g.p
+    let radius = len2(g.vw, g.vh) * 0.55 + 60.0
+    if g.boss_t <= 0.0 {
+        g.boss_t = 150.0
+        g.n_bosses += 1
+        let a = g.rng.range_f32(0.0, std.f32.TAU)
+        let id = g.next_id
+        g.next_id += 1
+        g.enemies.push(make_enemy(E_NK, id, p.x + std.f32.cos(a) * radius, p.y + std.f32.sin(a) * radius, th))
+        g.shake = std.f32.max(g.shake, 10.0)
+    }
+    g.wave_t -= dt
+    if g.wave_t <= 0.0 {
+        // Encirclement: the immune system closes a ring around the virus.
+        g.wave_t = 40.0
+        g.n_waves += 1
+        let n: u64 = 18 + (th * 4.0).to_u64()
+        let kind = if g.t > 120.0 { E_TCELL } else { E_NEUTROPHIL }
+        for i in 0..n {
+            let a = fl(i.to_u32()) * std.f32.TAU / fl(n.to_u32())
+            let id = g.next_id
+            g.next_id += 1
+            g.enemies.push(make_enemy(kind, id, p.x + std.f32.cos(a) * radius * 0.85, p.y + std.f32.sin(a) * radius * 0.85, th))
+        }
+        g.shake = std.f32.max(g.shake, 6.0)
+    }
+    if g.spawn_t > 0.0 || g.enemies.len() >= MAX_ENEMIES {
+        return
+    }
+    g.spawn_t = std.f32.max(0.2, 1.6 / th)
+    // A cluster of immune cells arrives together.
+    let count = 1 + g.rng.below(1 + (th * 0.8).to_u64())
+    let a0 = g.rng.range_f32(0.0, std.f32.TAU)
+    for _i in 0..count {
+        let a = a0 + g.rng.range_f32(-0.35, 0.35)
+        let d = radius + g.rng.range_f32(0.0, 120.0)
+        let roll = g.rng.unit_f32()
+        let kind = E_NEUTROPHIL
+        if g.t > 100.0 && roll < 0.12 {
+            kind = E_BCELL
+        } else if g.t > 70.0 && roll < 0.22 {
+            kind = E_MACROPHAGE
+        } else if g.t > 35.0 && roll < 0.45 {
+            kind = E_TCELL
+        }
+        let id = g.next_id
+        g.next_id += 1
+        g.enemies.push(make_enemy(kind, id, p.x + std.f32.cos(a) * d, p.y + std.f32.sin(a) * d, th))
+    }
+}
+
+pub fn update_cells(mut g: Game, dt: f32) {
+    let p = g.p
+    let eaten: u32 = 0
+    for c in mut g.cells {
+        c.x += c.vx * dt
+        c.y += c.vy * dt + std.f32.sin(g.t * 1.3 + c.spin) * 6.0 * dt
+        c.spin += dt * 0.5
+        let d = len2(c.x - p.x, c.y - p.y)
+        if d < p.r + c.r * 0.5 {
+            c.alive = false
+            eaten += 1
+        } else if d > 1500.0 {
+            c.alive = false
+        }
+    }
+    if eaten > 0 {
+        g.eaten += eaten
+        g.score += fl(eaten) * 3.0
+        g.p.blood += fl(eaten) * 1.5 * g.p.feed
+        g.p.hp = std.f32.min(g.p.max_hp, g.p.hp + fl(eaten) * 1.5)
+        burst_fx(mut g, p.x, p.y, 6 * eaten.to_u64(), 160.0, 0.0, 4.0)
+    }
+    g.cells.retain { c => c.alive }
+    while g.cells.len() < CELL_TARGET {
+        let c = random_cell(mut g.rng, p.x, p.y, 700.0, 1300.0)
+        g.cells.push(c)
+    }
+}
+
+pub fn update_enemies(mut g: Game, dt: f32) {
+    let p = g.p
+    let contact: f32 = 0.0
+    let new_abs: Vec<Shot> = []
+    let summons: u64 = 0
+    let summon_x: f32 = 0.0
+    let summon_y: f32 = 0.0
+    let orbit_dmg = 32.0 * (p.dmg / 13.0)
+    let dash_dmg = 40.0 * fl(p.dash_lv) * (p.dmg / 13.0)
+    let ring = len2(g.vw, g.vh) * 0.55 + 60.0
+    for e in mut g.enemies {
+        // Stragglers left far behind re-enter on the far side, where the virus is heading.
+        let fdx = p.x - e.x
+        let fdy = p.y - e.y
+        let fd = len2(fdx, fdy)
+        if fd > ring * 1.7 && e.kind != E_NK {
+            e.x = p.x + fdx / fd * ring
+            e.y = p.y + fdy / fd * ring
+        }
+        let dx = p.x - e.x
+        let dy = p.y - e.y
+        let d = std.f32.max(0.001, len2(dx, dy))
+        let ux = dx / d
+        let uy = dy / d
+        let want_x = ux * e.speed
+        let want_y = uy * e.speed
+        e.cd -= dt
+        e.spin += dt
+        if e.kind == E_TCELL {
+            // T-cells lunge when they get close.
+            if e.cd <= 0.0 && d < 320.0 {
+                e.cd = 2.2
+                e.vx = ux * e.speed * 3.5
+                e.vy = uy * e.speed * 3.5
+            }
+        } else if e.kind == E_BCELL {
+            // B-cells keep their distance and fire antibodies.
+            if d < 280.0 {
+                want_x = -ux * e.speed
+                want_y = -uy * e.speed
+            } else if d < 420.0 {
+                want_x = -uy * e.speed * 0.6
+                want_y = ux * e.speed * 0.6
+            }
+            if e.cd <= 0.0 && d < 650.0 {
+                e.cd = 2.4
+                new_abs.push(Shot {
+                    x: e.x, y: e.y, vx: ux * 260.0, vy: uy * 260.0, r: 6.0, dmg: e.dmg + 4.0,
+                    life: 3.0, pierce: 0, last: 0,
+                })
+            }
+        } else if e.kind == E_NK {
+            if e.cd <= 0.0 {
+                e.cd = 3.5
+                for i in 0..14 {
+                    let a = fl(i.to_u32()) * std.f32.TAU / 14.0 + e.spin
+                    new_abs.push(Shot {
+                        x: e.x, y: e.y, vx: std.f32.cos(a) * 200.0, vy: std.f32.sin(a) * 200.0,
+                        r: 7.0, dmg: 12.0, life: 4.0, pierce: 0, last: 0,
+                    })
+                }
+                summons += 3
+                summon_x = e.x
+                summon_y = e.y
+            }
+        }
+        let k = std.f32.min(1.0, dt * 2.5)
+        e.vx = std.f32.lerp(e.vx, want_x, k)
+        e.vy = std.f32.lerp(e.vy, want_y, k)
+        e.x += e.vx * dt
+        e.y += e.vy * dt
+        e.flash = std.f32.max(0.0, e.flash - dt)
+
+        // Toxic aura.
+        if p.aura_dmg > 0.0 && d < p.aura_r + e.r {
+            e.hp -= p.aura_dmg * dt
+        }
+        // Parasitic orbitals.
+        for i in 0..p.orbitals {
+            let a = p.orbit_angle + fl(i) * std.f32.TAU / fl(p.orbitals)
+            let ox = p.x + std.f32.cos(a) * ORBIT_R
+            let oy = p.y + std.f32.sin(a) * ORBIT_R
+            if len2(e.x - ox, e.y - oy) < e.r + 9.0 {
+                e.hp -= orbit_dmg * dt * 4.0
+                e.flash = 0.08
+            }
+        }
+        // Touching the virus.
+        if d < p.r + e.r {
+            if p.dash_t > 0.0 {
+                e.hp -= dash_dmg
+                e.flash = 0.15
+            } else {
+                contact = std.f32.max(contact, e.dmg)
+            }
+            let overlap = p.r + e.r - d
+            e.x -= ux * overlap
+            e.y -= uy * overlap
+        }
+    }
+    g.antibodies.append_move(move new_abs)
+    if summons > 0 && g.enemies.len() < MAX_ENEMIES {
+        let th = threat(g.t)
+        for _i in 0..summons {
+            let id = g.next_id
+            g.next_id += 1
+            let ox = g.rng.range_f32(-60.0, 60.0)
+            let oy = g.rng.range_f32(-60.0, 60.0)
+            g.enemies.push(make_enemy(E_NEUTROPHIL, id, summon_x + ox, summon_y + oy, th))
+        }
+    }
+    if contact > 0.0 {
+        hurt_player(mut g, contact)
+    }
+}
+
+pub fn hurt_player(mut g: Game, amount: f32) {
+    if g.p.inv > 0.0 {
+        return
+    }
+    let dmg = std.f32.max(1.0, amount - g.p.armor)
+    g.p.hp -= dmg
+    g.n_hurts += 1
+    g.p.inv = 0.5
+    g.p.hurt = 0.3
+    g.shake = std.f32.max(g.shake, 6.0)
+    let px = g.p.x
+    let py = g.p.y
+    burst_fx(mut g, px, py, 10, 200.0, 2.0, 4.0)
+}
+
+/// Immune cells push apart so they surround the virus instead of stacking.
+pub fn separate(mut g: Game) {
+    let n = g.enemies.len()
+    if n < 2 {
+        return
+    }
+    let px: Vec<f32> = Vec.filled(n, 0.0)
+    let py: Vec<f32> = Vec.filled(n, 0.0)
+    for i in 0..n {
+        let a = g.enemies[i]
+        for j in (i + 1)..n {
+            let b = g.enemies[j]
+            let dx = b.x - a.x
+            let dy = b.y - a.y
+            let min_d = a.r + b.r
+            if std.f32.abs(dx) < min_d && std.f32.abs(dy) < min_d {
+                let d = std.f32.max(0.01, len2(dx, dy))
+                if d < min_d {
+                    let push = (min_d - d) * 0.5
+                    let wa = b.r / min_d
+                    let wb = a.r / min_d
+                    px[i] = px[i] - dx / d * push * wa
+                    py[i] = py[i] - dy / d * push * wa
+                    px[j] = px[j] + dx / d * push * wb
+                    py[j] = py[j] + dy / d * push * wb
+                }
+            }
+        }
+    }
+    let i: u64 = 0
+    for e in mut g.enemies {
+        e.x += px[i]
+        e.y += py[i]
+        i += 1
+    }
+}
+
+pub fn update_spores(mut g: Game, dt: f32) {
+    let hits: u64 = 0
+    for s in mut g.spores {
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        s.life -= dt
+        for e in mut g.enemies {
+            if s.life > 0.0 && e.hp > 0.0 && s.last != e.id {
+                if len2(e.x - s.x, e.y - s.y) < e.r + s.r {
+                    e.hp -= s.dmg
+                    e.flash = 0.1
+                    let kb = 60.0 / std.f32.max(1.0, e.r / 14.0)
+                    let sl = std.f32.max(1.0, len2(s.vx, s.vy))
+                    e.vx += s.vx / sl * kb
+                    e.vy += s.vy / sl * kb
+                    s.last = e.id
+                    hits += 1
+                    if s.pierce == 0 {
+                        s.life = 0.0
+                    } else {
+                        s.pierce -= 1
+                    }
+                }
+            }
+        }
+    }
+    g.spores.retain { s => s.life > 0.0 }
+    g.n_hits += hits.to_u32()
+    if hits > 0 {
+        g.shake = std.f32.max(g.shake, 1.5)
+    }
+}
+
+pub fn update_minions(mut g: Game, dt: f32) {
+    for m in mut g.minions {
+        m.life -= dt
+        // Seek the nearest immune cell.
+        let best: f32 = 900.0
+        let tx = m.x
+        let ty = m.y
+        for e in g.enemies {
+            let d = len2(e.x - m.x, e.y - m.y)
+            if d < best && e.hp > 0.0 {
+                best = d
+                tx = e.x
+                ty = e.y
+            }
+        }
+        let dx = tx - m.x
+        let dy = ty - m.y
+        let d = std.f32.max(0.01, len2(dx, dy))
+        let k = std.f32.min(1.0, dt * 4.0)
+        m.vx = std.f32.lerp(m.vx, dx / d * 330.0, k)
+        m.vy = std.f32.lerp(m.vy, dy / d * 330.0, k)
+        m.x += m.vx * dt
+        m.y += m.vy * dt
+        for e in mut g.enemies {
+            if m.life > 0.0 && e.hp > 0.0 && len2(e.x - m.x, e.y - m.y) < e.r + m.r {
+                e.hp -= m.dmg
+                e.flash = 0.12
+                m.life = 0.0
+            }
+        }
+    }
+    g.minions.retain { m => m.life > 0.0 }
+}
+
+pub fn update_antibodies(mut g: Game, dt: f32) {
+    let p = g.p
+    let hit: f32 = 0.0
+    for s in mut g.antibodies {
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        s.life -= dt
+        if s.life > 0.0 && len2(s.x - p.x, s.y - p.y) < p.r + s.r {
+            if p.dash_t <= 0.0 {
+                hit = std.f32.max(hit, s.dmg)
+            }
+            s.life = 0.0
+        }
+    }
+    g.antibodies.retain { s => s.life > 0.0 }
+    if hit > 0.0 {
+        hurt_player(mut g, hit)
+    }
+}
+
+/// Remove dead immune cells: they spill blood, splash and feed the virus.
+pub fn reap(mut g: Game) {
+    let dead: Vec<Enemy> = []
+    for e in g.enemies {
+        if e.hp <= 0.0 {
+            dead.push(e)
+        }
+    }
+    if dead.is_empty() {
+        g.boss_hp = 0.0
+        for e in g.enemies {
+            if e.kind == E_NK {
+                g.boss_hp = std.f32.max(g.boss_hp, e.hp / e.max_hp)
+            }
+        }
+        return
+    }
+    g.enemies.retain { e => e.hp > 0.0 }
+    for e in dead {
+        g.kills += 1
+        g.score += kill_score(e.kind) * std.f32.sqrt(threat(g.t))
+        if e.kind == E_NK {
+            g.n_boss_kills += 1
+        }
+        g.p.hp = std.f32.min(g.p.max_hp, g.p.hp + g.p.lifesteal)
+        let value: f32 = if e.kind == E_NK {
+            60.0
+        } else if e.kind == E_MACROPHAGE {
+            6.0
+        } else if e.kind == E_BCELL {
+            4.0
+        } else if e.kind == E_TCELL {
+            2.5
+        } else {
+            2.0
+        }
+        let drops: u64 = if e.kind == E_NK { 12 } else { 1 }
+        for _i in 0..drops {
+            let ox: f32 = if drops > 1 { g.rng.range_f32(-50.0, 50.0) } else { 0.0 }
+            let oy: f32 = if drops > 1 { g.rng.range_f32(-50.0, 50.0) } else { 0.0 }
+            g.drops.push(Drop { x: e.x + ox, y: e.y + oy, value: value * (0.5 + std.f32.sqrt(threat(g.t)) * 0.5) / drops.to_f32(), life: 30.0 })
+        }
+        let color: f32 = if e.kind == E_MACROPHAGE { 5.0 } else { 1.0 }
+        burst_fx(mut g, e.x, e.y, 8 + (e.r / 3.0).to_u64(), 180.0, color, e.r / 4.0)
+        if e.kind == E_NK {
+            g.shake = 20.0
+            ring_fx(mut g, e.x, e.y, 220.0, 0.8, 1.0)
+        }
+    }
+    g.boss_hp = 0.0
+    for e in g.enemies {
+        if e.kind == E_NK {
+            g.boss_hp = std.f32.max(g.boss_hp, e.hp / e.max_hp)
+        }
+    }
+}
+
+/// Points for destroying one immune cell of `kind`.
+pub fn kill_score(kind: u32) -> f32 {
+    if kind == E_NK {
+        1000.0
+    } else if kind == E_MACROPHAGE {
+        40.0
+    } else if kind == E_BCELL {
+        25.0
+    } else if kind == E_TCELL {
+        15.0
+    } else {
+        10.0
+    }
+}
+
+pub fn update_drops(mut g: Game, dt: f32) {
+    let p = g.p
+    let gained: f32 = 0.0
+    let pickups: u32 = 0
+    for d in mut g.drops {
+        d.life -= dt
+        let dx = p.x - d.x
+        let dy = p.y - d.y
+        let dist = std.f32.max(0.01, len2(dx, dy))
+        if dist < p.magnet {
+            let pull = 200.0 + (p.magnet - dist) * 4.0
+            d.x += dx / dist * pull * dt
+            d.y += dy / dist * pull * dt
+        }
+        if dist < p.r {
+            gained += d.value
+            pickups += 1
+            d.life = 0.0
+        }
+    }
+    g.n_pickups += pickups
+    if gained > 0.0 {
+        g.p.blood += gained * g.p.feed
+    }
+    g.drops.retain { d => d.life > 0.0 }
+}
+
+pub fn update_fx(mut g: Game, dt: f32) {
+    for f in mut g.fx {
+        f.life -= dt
+        f.x += f.vx * dt
+        f.y += f.vy * dt
+        f.vx *= 0.92
+        f.vy *= 0.92
+    }
+    g.fx.retain { f => f.life > 0.0 }
+}
+
+// ── leveling and mutations ────────────────────────────────────────────────────────────────────
+
+pub fn level_check(mut g: Game) {
+    while g.p.blood >= g.p.blood_next {
+        g.p.blood -= g.p.blood_next
+        g.p.level += 1
+        g.p.blood_next = 6.0 + fl(g.p.level) * 5.0 + fl(g.p.level * g.p.level) * 0.5
+        g.pending += 1
+        let px = g.p.x
+        let py = g.p.y
+        ring_fx(mut g, px, py, 120.0, 0.6, 3.0)
+    }
+    if g.pending > 0 && g.state == S_PLAY {
+        roll_choices(mut g)
+        g.state = S_LEVELUP
+    }
+}
+
+pub fn roll_choices(mut g: Game) {
+    let pool: Vec<u32> = []
+    for i in 0..MUTATIONS {
+        pool.push(i.to_u32())
+    }
+    g.rng.shuffle(mut pool)
+    g.c0 = pool[0]
+    g.c1 = pool[1]
+    g.c2 = pool[2]
+}
+
+pub fn apply_mutation(mut p: Player, m: u32) {
+    if m == M_VOLLEY {
+        p.shots += 1
+    } else if m == M_RAPID {
+        p.fire_rate *= 1.22
+    } else if m == M_AURA {
+        p.aura_dmg += 10.0
+        p.aura_r = std.f32.max(p.aura_r, 70.0) + 18.0
+    } else if m == M_CAPSID {
+        p.max_hp += 25.0
+        p.hp = std.f32.min(p.max_hp, p.hp + 40.0)
+        p.armor += 1.5
+    } else if m == M_HEMOPHAGE {
+        p.feed *= 1.25
+        p.lifesteal += 1.5
+    } else if m == M_FLAGELLA {
+        p.speed *= 1.12
+    } else if m == M_PIERCE {
+        p.pierce += 1
+    } else if m == M_ORBITAL {
+        p.orbitals += 1
+    } else if m == M_VIRULENCE {
+        p.dmg *= 1.25
+    } else if m == M_BURST {
+        p.burst_lv += 1
+    } else if m == M_DASH {
+        p.dash_lv += 1
+    } else if m == M_SWARM {
+        p.swarm_lv += 1
+    } else if m == M_CHEMOTAXIS {
+        p.magnet *= 1.5
+        p.regen += 0.6
+    }
+}
+
+/// Pick one of the three offered mutations (slot 0..2).
+pub fn choose(mut g: Game, slot: u32) {
+    if g.state != S_LEVELUP {
+        return
+    }
+    let m = if slot == 0 { g.c0 } else if slot == 1 { g.c1 } else { g.c2 }
+    apply_mutation(mut g.p, m)
+    g.pending -= 1
+    if g.pending > 0 {
+        roll_choices(mut g)
+    } else {
+        g.state = S_PLAY
+        g.p.inv = std.f32.max(g.p.inv, 1.0)
+    }
+}
+
+// ── output ────────────────────────────────────────────────────────────────────────────────────
+
+pub fn put(mut out: [f32], mut n: u64, k: f32, x: f32, y: f32, r: f32, a: f32, b: f32, c: f32, d: f32) {
+    if n + REC > out.len() {
+        return
+    }
+    out[n] = k
+    out[n + 1] = x
+    out[n + 2] = y
+    out[n + 3] = r
+    out[n + 4] = a
+    out[n + 5] = b
+    out[n + 6] = c
+    out[n + 7] = d
+    n += REC
+}
+
+/// Write the draw list, back to front. Returns how many floats were written.
+pub fn draw(g: Game, mut out: [f32]) -> u64 {
+    let n: u64 = 0
+    let p = g.p
+    for d in g.drops {
+        put(mut out, mut n, D_DROP, d.x, d.y, 4.0 + std.f32.sqrt(d.value) * 2.0, d.life, 0.0, 0.0, 0.0)
+    }
+    for c in g.cells {
+        put(mut out, mut n, D_RBC, c.x, c.y, c.r, c.spin, 0.0, 0.0, 0.0)
+    }
+    if p.aura_dmg > 0.0 {
+        put(mut out, mut n, D_AURA, p.x, p.y, p.aura_r, g.t, 0.0, 0.0, 0.0)
+    }
+    for f in g.fx {
+        if f.ring {
+            put(mut out, mut n, D_RING, f.x, f.y, f.r, f.life / f.max_life, f.color, 0.0, 0.0)
+        }
+    }
+    for s in g.antibodies {
+        put(mut out, mut n, D_ANTIBODY, s.x, s.y, s.r, std.f32.atan2(s.vy, s.vx), 0.0, 0.0, 0.0)
+    }
+    for e in g.enemies {
+        put(mut out, mut n, D_ENEMY, e.x, e.y, e.r, fl(e.kind), e.flash, e.hp / e.max_hp, e.spin)
+    }
+    for s in g.spores {
+        put(mut out, mut n, D_SPORE, s.x, s.y, s.r, std.f32.atan2(s.vy, s.vx), 0.0, 0.0, 0.0)
+    }
+    for m in g.minions {
+        put(mut out, mut n, D_MINION, m.x, m.y, m.r, std.f32.atan2(m.vy, m.vx), m.life, 0.0, 0.0)
+    }
+    for i in 0..p.orbitals {
+        let a = p.orbit_angle + fl(i) * std.f32.TAU / fl(p.orbitals)
+        put(mut out, mut n, D_ORBITAL, p.x + std.f32.cos(a) * ORBIT_R, p.y + std.f32.sin(a) * ORBIT_R, 8.0, a, 0.0, 0.0, 0.0)
+    }
+    if g.state != S_DEAD {
+        let dashing: f32 = if p.dash_t > 0.0 { 1.0 } else { 0.0 }
+        put(mut out, mut n, D_PLAYER, p.x, p.y, p.r, p.angle, p.hurt, fl(p.level), p.inv + dashing * 10.0)
+    }
+    for f in g.fx {
+        if !f.ring {
+            put(mut out, mut n, D_PARTICLE, f.x, f.y, f.r, f.life / f.max_life, f.color, 0.0, 0.0)
+        }
+    }
+    n
+}
+
+pub const HUD_LEN: u64 = 42
+
+/// HUD values for the browser overlay.
+pub fn hud(g: Game, mut out: [f32]) -> u64 {
+    if out.len() < HUD_LEN {
+        return 0
+    }
+    let p = g.p
+    out[0] = fl(g.state)
+    out[1] = p.hp
+    out[2] = p.max_hp
+    out[3] = p.blood
+    out[4] = p.blood_next
+    out[5] = fl(p.level)
+    out[6] = g.t
+    out[7] = fl(g.kills)
+    out[8] = fl(g.eaten)
+    out[9] = p.burst_cd
+    out[10] = p.dash_cd
+    out[11] = p.swarm_cd
+    out[12] = fl(p.burst_lv)
+    out[13] = fl(p.dash_lv)
+    out[14] = fl(p.swarm_lv)
+    out[15] = fl(g.c0)
+    out[16] = fl(g.c1)
+    out[17] = fl(g.c2)
+    out[18] = p.x
+    out[19] = p.y
+    out[20] = threat(g.t)
+    out[21] = g.boss_hp
+    out[22] = g.shake
+    out[23] = p.r
+    out[24] = fl(g.enemies.len().to_u32())
+    out[25] = fl(g.pending)
+    out[26] = p.dmg
+    out[27] = p.fire_rate
+    out[28] = if g.manual_aim { 1.0 } else { 0.0 }
+    out[29] = fl(g.n_shots)
+    out[30] = fl(g.n_hits)
+    out[31] = fl(g.n_pickups)
+    out[32] = fl(g.n_hurts)
+    out[33] = fl(g.n_bursts)
+    out[34] = fl(g.n_dashes)
+    out[35] = fl(g.n_swarms)
+    out[36] = fl(g.n_bosses)
+    out[37] = fl(g.n_waves)
+    out[38] = fl(g.eaten)
+    out[39] = fl(g.kills)
+    out[40] = g.score
+    out[41] = fl(g.n_boss_kills)
+    HUD_LEN
+}
