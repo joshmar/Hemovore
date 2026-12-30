@@ -1,0 +1,13 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/virus
+
+# build outputs (run ./build.ps1)
+/dist/
+/web/virus.wasm

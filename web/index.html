@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hemovore</title>
+<meta name="claude:search" content="Hemovore is a top-down survival action game where you play a virus swimming through a dark red bloodstream. You eat red blood cells and blood drops to grow, pick mutations on level-up, and fight waves of white blood cells, T-cells, macrophages, B-cells that shoot antibodies, and a Natural Killer boss. It has a main menu, saved high scores, volume settings and unlockable virus skins, and plays like a roguelite or bullet-heaven survivor game.">
+<style>
+  :root {
+    --ink: #ffe9e6;
+    --dim: #c98d8a;
+    --blood: #d4141f;
+    --toxic: #7dff4f;
+    --panel: rgba(28, 2, 6, 0.82);
+    --edge: rgba(255, 120, 120, 0.18);
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; height: 100%; background: #120002; overflow: hidden; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); user-select: none; }
+  canvas#c { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  canvas#c.manual { cursor: none; }
+  button { font-family: inherit; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--toxic); outline-offset: 2px; }
+
+  /* ── in-game HUD ── */
+  #hud { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #hud.show { display: block; }
+  .top { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: min(640px, 92vw); }
+  .bar { position: relative; height: 14px; border-radius: 7px; background: rgba(0,0,0,0.45); border: 1px solid var(--edge); overflow: hidden; margin-bottom: 6px; }
+  .bar > i { position: absolute; inset: 0; width: 0; border-radius: 7px; transition: width 80ms linear; }
+  #hpbar > i { background: linear-gradient(90deg, #ff3b4a, #ff8a7a); }
+  #xpbar { height: 9px; }
+  #xpbar > i { background: linear-gradient(90deg, #6a0010, #e8172a 60%, #ff6b6b); box-shadow: 0 0 10px #ff2a3a; }
+  .bar > span { position: absolute; inset: 0; font-size: 10.5px; line-height: 13px; text-align: center; font-weight: 600; text-shadow: 0 1px 2px #000; }
+  .stats { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .stats b { color: var(--ink); font-weight: 600; }
+  #boss { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); width: min(420px, 80vw); display: none; text-align: center; }
+  #boss .bar > i { background: linear-gradient(90deg, #5b1a8c, #b05cff); }
+  #boss small { font-size: 11px; letter-spacing: .3em; color: #d6a8ff; }
+  .abilities { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; }
+  .ab { position: relative; width: 64px; height: 64px; border-radius: 14px; background: var(--panel); border: 1px solid var(--edge); display: grid; place-items: center; overflow: hidden; }
+  .ab .icon { font-size: 26px; filter: drop-shadow(0 0 6px rgba(125,255,79,.5)); }
+  .ab .key { position: absolute; top: 3px; left: 6px; font-size: 10px; color: var(--dim); font-weight: 700; }
+  .ab .lv { position: absolute; bottom: 3px; right: 6px; font-size: 10px; color: var(--toxic); font-weight: 700; }
+  .ab .cd { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: rgba(0,0,0,.62); }
+  .ab.locked { opacity: .32; }
+  .ab.locked .icon { filter: grayscale(1); }
+  .ab.ready { border-color: rgba(125,255,79,.55); box-shadow: 0 0 14px rgba(125,255,79,.25) inset; }
+  #hud:not(.playing) .corner { display: none; }
+  .corner { position: absolute; bottom: 24px; left: 16px; display: flex; gap: 8px; flex-wrap: wrap; max-width: calc(50vw - 130px); pointer-events: auto; }
+  .corner button { font: 600 12px inherit; font-family: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 9px; padding: 8px 11px; cursor: pointer; min-height: 36px; }
+  .corner button.manual { border-color: rgba(125,255,79,.6); color: var(--toxic); }
+  .corner kbd { font: 700 10px ui-monospace, monospace; color: var(--dim); margin-left: 4px; }
+  #toast { position: absolute; top: 120px; left: 50%; transform: translate(-50%, -10px); opacity: 0; transition: opacity .3s, transform .3s; background: var(--panel); border: 1px solid rgba(125,255,79,.55); color: var(--toxic); padding: 10px 18px; border-radius: 12px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ── screens ── */
+  .overlay { position: fixed; inset: 0; display: none; place-items: center; overflow-y: auto; padding: 24px 16px; background: radial-gradient(ellipse at center, rgba(40,0,6,.55), rgba(8,0,1,.88)); }
+  .overlay.show { display: grid; }
+  .overlay.clear { background: radial-gradient(ellipse at 30% 50%, rgba(40,0,6,.2), rgba(8,0,1,.75)); }
+  .box { text-align: center; width: min(960px, 100%); }
+  h1 { font-size: clamp(48px, 9vw, 96px); margin: 0; letter-spacing: .06em; font-weight: 800; line-height: 1.05; color: #ff2d3a; text-shadow: 0 0 28px rgba(255,30,50,.55), 0 4px 0 #3a0005; }
+  h2 { font-size: 32px; margin: 0 0 6px; line-height: 1.1; }
+  .sub { color: var(--dim); margin: 8px 0 24px; font-size: 16px; }
+  .btn { pointer-events: auto; font: 700 16px inherit; font-family: inherit; color: var(--ink); background: rgba(60,6,12,.9); border: 1px solid var(--edge); border-radius: 12px; padding: 12px 26px; min-height: 46px; cursor: pointer; transition: border-color .12s, transform .12s, background .12s; }
+  .btn:hover { border-color: rgba(255,120,120,.55); transform: translateY(-1px); }
+  .btn.go { color: #fff; background: linear-gradient(180deg, #e3192a, #8a0612); border-color: #ff5a66; box-shadow: 0 6px 24px rgba(255,20,40,.35); font-size: 18px; padding: 14px 38px; }
+  .btn.go:hover { filter: brightness(1.15); }
+  .row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+
+  .menu { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: center; text-align: left; }
+  .menu .col { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+  .menu .col .btn { width: min(300px, 100%); text-align: left; }
+  .menu .best { color: var(--dim); font-size: 14px; margin-top: 6px; }
+  .menu .best b { color: var(--ink); }
+  .preview { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .preview canvas { width: min(340px, 70vw); height: min(340px, 70vw); }
+  .preview .nm { font-weight: 700; font-size: 18px; }
+  .preview small { color: var(--dim); }
+  @media (max-width: 720px) { .menu { grid-template-columns: 1fr; text-align: center; } .menu .col { align-items: center; } .preview canvas { width: 200px; height: 200px; } }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; margin: 20px 0 24px; text-align: left; }
+  .strain { cursor: pointer; padding: 12px; border-radius: 16px; background: linear-gradient(180deg, rgba(60,6,12,.95), rgba(26,2,6,.95)); border: 1px solid var(--edge); transition: border-color .12s, transform .12s; }
+  .strain:hover { transform: translateY(-3px); }
+  .strain.sel { border-color: rgba(125,255,79,.8); box-shadow: 0 0 20px rgba(125,255,79,.18); }
+  .strain.locked { cursor: default; }
+  .strain canvas { width: 100%; aspect-ratio: 1; display: block; }
+  .strain .nm { font-weight: 700; margin-top: 6px; }
+  .strain .how { font-size: 12.5px; color: var(--dim); line-height: 1.4; margin-top: 3px; }
+  .strain .tag { font-size: 11px; font-weight: 700; color: var(--toxic); }
+  .strain.locked .tag { color: var(--dim); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--edge); white-space: nowrap; }
+  th { color: var(--dim); font-weight: 600; font-size: 12px; }
+  th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+  td:nth-child(2) { font-weight: 700; color: var(--ink); }
+  tr.me td { color: var(--toxic); }
+  .scroll { overflow-x: auto; margin: 16px 0; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; padding: 6px 8px; }
+  .empty { color: var(--dim); padding: 24px; }
+  .lifetime { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 8px 0 22px; }
+  .lifetime div, .final div { font-size: 12px; color: var(--dim); }
+  .lifetime b, .final b { display: block; font-size: 22px; color: var(--ink); }
+
+  .settings { width: min(520px, 100%); margin: 18px auto 24px; display: flex; flex-direction: column; gap: 16px; text-align: left; background: var(--panel); border: 1px solid var(--edge); border-radius: 16px; padding: 20px; }
+  .setting { display: grid; grid-template-columns: 110px minmax(0, 1fr) 48px 74px; gap: 12px; align-items: center; }
+  .setting label { font-weight: 600; }
+  .setting output { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .setting .mute { min-height: 36px; padding: 6px 10px; font-size: 13px; }
+  .setting .mute.on { color: var(--dim); text-decoration: line-through; }
+  input[type=range] { width: 100%; accent-color: #e3192a; height: 28px; }
+  .seg { display: flex; gap: 6px; grid-column: 2 / -1; }
+  .seg .btn { flex: 1; padding: 8px; min-height: 38px; font-size: 14px; }
+  .seg .btn.on { border-color: rgba(125,255,79,.7); color: var(--toxic); }
+  .danger { color: #ff8a8a; }
+  @media (max-width: 520px) { .setting { grid-template-columns: 1fr 48px; } .setting input, .seg { grid-column: 1 / -1; } }
+
+  .controls { display: inline-grid; grid-template-columns: auto auto; gap: 8px 18px; text-align: left; font-size: 14px; color: var(--dim); margin: 12px 0 26px; }
+  .controls span:nth-child(odd) { color: var(--ink); }
+  kbd { display: inline-block; min-width: 22px; padding: 2px 7px; border-radius: 5px; background: rgba(255,255,255,.08); border: 1px solid var(--edge); color: var(--ink); font: 600 12px ui-monospace, monospace; text-align: center; }
+
+  .cards { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+  .card { pointer-events: auto; cursor: pointer; width: 230px; padding: 20px 18px 18px; border-radius: 16px; background: linear-gradient(180deg, rgba(60,6,12,.95), rgba(26,2,6,.95)); border: 1px solid var(--edge); text-align: left; transition: transform .12s, border-color .12s, box-shadow .12s; }
+  .card:hover { transform: translateY(-4px); border-color: rgba(125,255,79,.6); box-shadow: 0 10px 30px rgba(125,255,79,.15); }
+  .card .ic { font-size: 34px; }
+  .card .nm { font-weight: 700; font-size: 18px; margin: 8px 0 4px; }
+  .card .tag { font-size: 11px; letter-spacing: .14em; color: var(--toxic); font-weight: 700; }
+  .card .ds { font-size: 13.5px; color: var(--dim); line-height: 1.45; margin-top: 6px; }
+  .card .k { float: right; font: 700 12px ui-monospace, monospace; color: var(--dim); border: 1px solid var(--edge); border-radius: 5px; padding: 1px 6px; }
+
+  .pausebox { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .pausebox .btn { width: 240px; }
+  .score { font-size: clamp(44px, 8vw, 72px); font-weight: 800; color: var(--ink); line-height: 1; margin: 10px 0 4px; font-variant-numeric: tabular-nums; }
+  .badge { display: inline-block; margin: 6px 0 4px; padding: 5px 14px; border-radius: 999px; font-weight: 700; font-size: 14px; background: rgba(125,255,79,.12); color: var(--toxic); border: 1px solid rgba(125,255,79,.5); }
+  .badge:empty { display: none; }
+  .final { display: grid; grid-template-columns: repeat(4, auto); gap: 8px 28px; justify-content: center; margin: 18px 0 18px; }
+  .unlocks { color: var(--toxic); font-weight: 600; margin: 0 0 22px; min-height: 1px; }
+  @media (max-width: 520px) { .final { grid-template-columns: repeat(2, auto); } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="top">
+    <div class="bar" id="hpbar"><i></i><span></span></div>
+    <div class="bar" id="xpbar"><i></i></div>
+    <div class="stats">
+      <span>Level <b id="lv">1</b></span>
+      <span>Time <b id="time">0:00</b></span>
+      <span>Score <b id="score">0</b></span>
+      <span>Kills <b id="kills">0</b></span>
+      <span>Immune alert <b id="threat">1.0</b></span>
+    </div>
+  </div>
+  <div id="boss"><small>NATURAL KILLER CELL</small><div class="bar"><i></i></div></div>
+  <div id="toast"></div>
+  <div class="corner">
+    <button id="pauseBtn" title="Pause (Esc)">Pause<kbd>Esc</kbd></button>
+    <button id="aimBtn" title="Toggle aim mode (F or right-click)">Aim: Auto<kbd>F</kbd></button>
+  </div>
+  <div class="abilities">
+    <div class="ab" id="ab0"><span class="key">Q</span><span class="icon">💥</span><span class="lv"></span><div class="cd"></div></div>
+    <div class="ab" id="ab1"><span class="key">SPACE</span><span class="icon">⚡</span><span class="lv"></span><div class="cd"></div></div>
+    <div class="ab" id="ab2"><span class="key">E</span><span class="icon">🦠</span><span class="lv"></span><div class="cd"></div></div>
+  </div>
+</div>
+
+<div class="overlay clear show" id="menu">
+  <div class="box menu">
+    <div class="col">
+      <h1>HEMOVORE</h1>
+      <p class="sub">You are a virus in the bloodstream. Eat blood, mutate, and outlast the immune system.</p>
+      <button class="btn go" id="playBtn">Play</button>
+      <button class="btn" data-go="strains">Strains</button>
+      <button class="btn" data-go="scores">High scores</button>
+      <button class="btn" data-go="settings">Settings</button>
+      <button class="btn" data-go="howto">How to play</button>
+      <div class="best" id="menuBest"></div>
+    </div>
+    <div class="preview">
+      <canvas id="menuPreview"></canvas>
+      <div class="nm" id="menuSkin"></div>
+      <small id="menuUnlocked"></small>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="strains">
+  <div class="box">
+    <h2>Strains</h2>
+    <p class="sub">Unlock new looks for your virus by surviving, scoring and spreading. Click one to infect with it.</p>
+    <div class="grid" id="strainGrid"></div>
+    <button class="btn" data-back>Back</button>
+  </div>
+</div>
+
+<div class="overlay" id="scores">
+  <div class="box">
+    <h2>High scores</h2>
+    <div class="scroll"><table><thead><tr><th>#</th><th>Score</th><th>Time</th><th>Level</th><th>Kills</th><th>Strain</th><th>Date</th></tr></thead><tbody id="scoreRows"></tbody></table></div>
+    <div class="lifetime" id="lifetime"></div>
+    <button class="btn" data-back>Back</button>
+  </div>
+</div>
+
+<div class="overlay" id="settings">
+  <div class="box">
+    <h2>Settings</h2>
+    <div class="settings">
+      <div class="setting">
+        <label for="musicVol">Music</label>
+        <input type="range" id="musicVol" min="0" max="100" step="1">
+        <output id="musicOut">70%</output>
+        <button class="btn mute" id="musicMute" title="Mute music (M)">Mute</button>
+      </div>
+      <div class="setting">
+        <label for="sfxVol">Sound effects</label>
+        <input type="range" id="sfxVol" min="0" max="100" step="1">
+        <output id="sfxOut">80%</output>
+        <button class="btn mute" id="sfxMute" title="Mute sound effects (N)">Mute</button>
+      </div>
+      <div class="setting">
+        <label>Aim</label>
+        <div class="seg"><button class="btn" id="aimAuto">Auto</button><button class="btn" id="aimManual">Manual (mouse)</button></div>
+      </div>
+      <div class="setting">
+        <label>Progress</label>
+        <div class="seg"><button class="btn danger" id="resetBtn">Reset scores and strains</button></div>
+      </div>
+    </div>
+    <button class="btn" data-back>Back</button>
+  </div>
+</div>
+
+<div class="overlay" id="howto">
+  <div class="box">
+    <h2>How to play</h2>
+    <div class="controls">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows</span><span>Swim</span>
+      <span>Auto aim</span><span>Spores fire at the nearest immune cell</span>
+      <span><kbd>F</kbd> / right-click</span><span>Switch to manual aim: spores fire at your mouse</span>
+      <span>Red cells and blood drops</span><span>Eat them to grow, score and level up</span>
+      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><span>Pick a mutation when you level up</span>
+      <span><kbd>Q</kbd></span><span>Hemorrhage Burst, once you've mutated it</span>
+      <span><kbd>Space</kbd></span><span>Cytokine Dash, toward the mouse when standing still</span>
+      <span><kbd>E</kbd></span><span>Clone Swarm</span>
+      <span><kbd>Esc</kbd> / <kbd>P</kbd></span><span>Pause menu, with settings</span>
+      <span><kbd>M</kbd> / <kbd>N</kbd></span><span>Mute music / sound effects</span>
+    </div>
+    <p class="sub">Every 40 seconds the immune system closes a ring around you. Every 2½ minutes a Natural Killer cell hunts you down.</p>
+    <button class="btn" data-back>Back</button>
+  </div>
+</div>
+
+<div class="overlay" id="pause">
+  <div class="box pausebox">
+    <h2>Paused</h2>
+    <p class="sub" id="pauseInfo"></p>
+    <button class="btn go" id="resumeBtn">Resume</button>
+    <button class="btn" data-go="settings">Settings</button>
+    <button class="btn" data-go="howto">How to play</button>
+    <button class="btn" id="quitBtn">Quit to main menu</button>
+  </div>
+</div>
+
+<div class="overlay" id="levelup">
+  <div class="box">
+    <h2>Mutation</h2>
+    <p class="sub" id="lvsub">Your genome destabilises. Choose an adaptation.</p>
+    <div class="cards" id="cards"></div>
+  </div>
+</div>
+
+<div class="overlay" id="dead">
+  <div class="box">
+    <h1 style="font-size:56px">CLEARED</h1>
+    <p class="sub">The immune system has eliminated the infection.</p>
+    <div class="score" id="finalScore">0</div>
+    <div class="badge" id="finalBadge"></div>
+    <div class="final" id="final"></div>
+    <div class="unlocks" id="finalUnlocks"></div>
+    <div class="row">
+      <button class="btn go" id="againBtn">Play again</button>
+      <button class="btn" id="menuBtn">Main menu</button>
+    </div>
+  </div>
+</div>
+
+<script src="save.js"></script>
+<script src="skins.js"></script>
+<script src="audio.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+Package {
+    name: "virus"
+    version: "0.1.0"
+    entry: "virus.main"
+    ffi: Ffi { symbols: ["game_*"] }
+}
