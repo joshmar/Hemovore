@@ -87,6 +87,10 @@
   .strain canvas { width: 100%; aspect-ratio: 1; display: block; }
   .strain .nm { font-weight: 700; margin-top: 6px; }
   .strain .how { font-size: 12.5px; color: var(--dim); line-height: 1.4; margin-top: 3px; }
+  .strain .sig { font-size: 12px; color: var(--ink); margin: 4px 0 2px; line-height: 1.35; }
+  .strain .sig b { color: #ffb0bf; }
+  .ab.sig { border-color: rgba(255,120,150,.55); }
+  .ab.sig.active { box-shadow: 0 0 18px rgba(255,90,120,.6); }
   .strain .tier { font-size: 11.5px; color: #ffcf6a; margin-top: 4px; }
   .strain .up { margin-top: 8px; min-height: 30px; padding: 4px 10px; font-size: 12px; width: 100%; }
   .strain .up[disabled] { opacity: .45; cursor: default; }
@@ -187,6 +191,7 @@
     <button id="pauseBtn" title="Pause (Esc)">Pause<kbd>Esc</kbd></button>
   </div>
   <div class="abilities">
+    <div class="ab sig" id="abSig"><span class="key">C</span><span class="icon">🩸</span><span class="lv">SIG</span><div class="cd"></div></div>
     <div class="ab" id="ab0"><span class="key">Q</span><span class="icon">💥</span><span class="lv"></span><div class="cd"></div></div>
     <div class="ab" id="ab1"><span class="key">SPACE</span><span class="icon">⚡</span><span class="lv"></span><div class="cd"></div></div>
     <div class="ab" id="ab2"><span class="key">E</span><span class="icon">🦠</span><span class="lv"></span><div class="cd"></div></div>
@@ -288,6 +293,7 @@
       <span><kbd>Q</kbd></span><span>Hemorrhage Burst, once you've mutated it</span>
       <span><kbd>Space</kbd></span><span>Cytokine Dash, toward the mouse when standing still</span>
       <span><kbd>E</kbd></span><span>Clone Swarm</span>
+      <span><kbd>C</kbd> / right-click</span><span>Your strain's signature ability (each strain has its own)</span>
       <span><kbd>Esc</kbd> / <kbd>P</kbd></span><span>Pause menu, with settings</span>
       <span><kbd>M</kbd> / <kbd>N</kbd></span><span>Mute music / sound effects</span>
     </div>

@@ -258,6 +258,27 @@ test "boss focus makes auto aim shoot the boss over a nearer cell" {
     assert n.spores.len() > 0 && n.spores[0].vx < 0.0
 }
 
+test "each strain's signature fires on its key and then cools down" {
+    let g = new_game(37, 1280.0, 720.0, ST_PHAGE, 5, 1)
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, B_SIG)
+    assert g.n_sigs == 1 && g.sig_cd > 0.0
+    assert g.spores.len() >= 14 && g.spores[0].vx > 0.0
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, 0)
+    step(mut g, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, B_SIG)
+    assert g.n_sigs == 1
+    let v = new_game(39, 1280.0, 720.0, ST_VOID, 25, 1)
+    v.enemies.push(make_enemy(E_MACROPHAGE, 1, 400.0, 0.0, 1.0))
+    let hp0 = v.enemies[0].hp
+    step(mut v, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, B_SIG)
+    for _i in 0..30 {
+        step(mut v, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, 0)
+    }
+    assert sig_active(v, ST_VOID) && (v.enemies.len() == 0 || v.enemies[0].hp < hp0)
+    let s = new_game(41, 1280.0, 720.0, ST_GOLD, 30, 1)
+    step(mut s, 1.0 / 60.0, 0.0, 0.0, 300.0, 0.0, B_SIG)
+    assert s.p.inv > 2.0 && sig_active(s, ST_GOLD)
+}
+
 test "the virus dies when overwhelmed" {
     let g = new_game(9, 1280.0, 720.0, 0, 0, 1)
     g.p.inv = 0.0
