@@ -277,6 +277,12 @@ function toggleMute(key) {
 function applyAim() {
   if (handle) ex.game_set_aim(handle, settings().aim === 'manual' ? 1 : 0, settings().target === 'boss' ? 1 : 0);
 }
+/** F in a run: swap auto aim between the nearest cell and bosses first. */
+function swapTarget() {
+  if (settings().aim === 'manual') { toast('Manual aim is on: switch to auto aim in Settings to pick targets'); return; }
+  setAim('target', settings().target === 'boss' ? 'nearest' : 'boss');
+  toast(settings().target === 'boss' ? 'Auto target: bosses first' : 'Auto target: nearest');
+}
 function setAim(key, value) {
   settings()[key] = value;
   Save.write();
@@ -413,6 +419,7 @@ window.addEventListener('keydown', (e) => {
   else if (screen === 'pause' && k === 'p') setPaused(false);
   if (screen === 'levelup' && ['1', '2', '3'].includes(k)) choose(+k - 1);
   if (screen === 'levelup' && k === 'r') chooseRandom();
+  if (screen === 'game' && k === 'f') swapTarget();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur', () => { keys.clear(); if (screen === 'game') setPaused(true); });
